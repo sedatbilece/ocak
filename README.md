@@ -3,7 +3,22 @@
 Terminal üzerinde çalışan, yerel (Ollama) ve bulut (OpenRouter) modellerle kullanılan bir kodlama ajanı.
 Go ile yazılır, tek `.exe` olarak dağıtılır.
 
-> Durum: planlama. Henüz kod yok.
+> Durum: **Aşama 0 (iskelet)**. Arayüz, config ve sahte sağlayıcı hazır; henüz gerçek modele bağlanmıyor.
+
+## Derleme ve çalıştırma
+
+Go 1.23+ gerekir.
+
+```powershell
+go build -ldflags "-X main.version=0.0.1-stage0" -o bin\ocak.exe .\cmd\ocak
+.\bin\ocak.exe                # arayüzü açar
+.\bin\ocak.exe -init-config   # %APPDATA%\ocak\config.toml dosyasını varsayılanlarla oluşturur
+.\bin\ocak.exe -version
+go test ./...
+```
+
+Kısayollar: `Enter` gönder, `Alt+Enter` yeni satır, `Esc` cevabı durdur, `Tab` local/cloud,
+`Shift+Tab` build/plan, `/help` komut listesi.
 
 ## Neden?
 
