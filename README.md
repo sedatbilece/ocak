@@ -7,7 +7,7 @@ Go ile yazılır, tek `.exe` olarak dağıtılır.
 
 ## Derleme ve çalıştırma
 
-Go 1.23+ gerekir.
+Go 1.27+ gerekir (`go.mod` ile aynı).
 
 ```powershell
 go build -ldflags "-X main.version=0.0.1-stage0" -o bin\ocak.exe .\cmd\ocak
