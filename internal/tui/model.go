@@ -76,6 +76,8 @@ type Model struct {
 	provStatus provider.Status
 	ctxUsed    int
 	tokPerSec  float64
+
+	confirm *sideConfirm // non-nil while the local→cloud dialog is open
 }
 
 // New builds the root model.
@@ -181,6 +183,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, c
 
 	case tea.KeyMsg:
+		if m.confirm != nil {
+			return m.handleConfirmKey(msg)
+		}
 		switch msg.String() {
 		case "ctrl+c":
 			m.stopStream("")
@@ -196,7 +201,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toggleMode()
 			return m, nil
 		case "shift+tab":
-			m.toggleSide()
+			if m.cfg.General.Side == config.SideLocal {
+				m.requestSide(config.SideCloud)
+			} else {
+				m.requestSide(config.SideLocal)
+			}
 			return m, nil
 		case "pgup":
 			m.vp.SetYOffset(m.vp.YOffset - m.vp.Height + 1)
@@ -221,10 +230,20 @@ func (m Model) View() string {
 	if !m.streaming {
 		input = styleInputBoxActive
 	}
+	inputArea := input.Width(m.width - 2).Render(m.ta.View())
+	if m.confirm != nil {
+		inputArea = m.confirmView(m.width)
+		// The dialog can be taller than the input box; shrink the view to fit.
+		extra := lipgloss.Height(inputArea) - (inputLines + inputChrome)
+		if extra > 0 && m.vp.Height-extra >= 1 {
+			m.vp.Height -= extra
+			m.vp.GotoBottom()
+		}
+	}
 	return lipgloss.JoinVertical(lipgloss.Left,
 		m.headerView(),
 		m.vp.View(),
-		input.Width(m.width-2).Render(m.ta.View()),
+		inputArea,
 		m.hintView(),
 		renderStatus(m.statusInfo(), m.width),
 	)
@@ -332,8 +351,7 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 		return *m, tea.Quit
 	case "side":
 		if len(c.Args) == 1 && (c.Args[0] == "local" || c.Args[0] == "cloud") {
-			m.cfg.General.Side = config.Side(c.Args[0])
-			m.addEntry(entryNote, "side: "+c.Args[0])
+			m.requestSide(config.Side(c.Args[0]))
 		} else {
 			m.addEntry(entryError, "usage: /side local|cloud")
 		}
@@ -348,14 +366,6 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 		m.addEntry(entryError, fmt.Sprintf("unknown command /%s — type /help", c.Name))
 	}
 	return *m, nil
-}
-
-func (m *Model) toggleSide() {
-	if m.cfg.General.Side == config.SideLocal {
-		m.cfg.General.Side = config.SideCloud
-	} else {
-		m.cfg.General.Side = config.SideLocal
-	}
 }
 
 func (m *Model) toggleMode() {

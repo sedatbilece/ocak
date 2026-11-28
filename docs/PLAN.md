@@ -194,8 +194,7 @@ Usage olayı → StatusBar + oturum kaydı
 | Çıktı payı | 2.048 | 8.192 |
 | Durum göstergesi | GPU, VRAM, CPU/GPU oranı | Maliyet, kredi |
 
-Geçiş: `Shift+Tab` (ya da `/side local|cloud`). Geçişte oturum korunur. Geçmiş yeni modelin bağlamına sığmıyorsa
-geçiş öncesi otomatik özet alınır ve kullanıcıya gösterilir.
+Geçiş: `Shift+Tab` (ya da `/side local|cloud`). Ayrıntılar aşağıda (4.3).
 
 ### 4.2. Ajan modları
 
@@ -205,6 +204,48 @@ geçiş öncesi otomatik özet alınır ve kullanıcıya gösterilir.
 | `plan` | Yalnızca okur ve plan yazar | read, grep, glob, ls |
 
 Mod değişimi: `Tab`. Modlar config'ten eklenebilir (ör. `review` modu = plan + özel prompt).
+
+### 4.3. Taraf geçişi (local ↔ cloud)
+
+Geçmiş sağlayıcıdan bağımsız bir formatta (`provider.Message`) tutulur. Geçişte bir şey "taşınmaz":
+bir sonraki istek aynı geçmişten, yeni hedefin formatına ve bütçesine göre hazırlanır.
+
+**Local → Cloud: her zaman onay sorulur** (geçmiş boşsa sorulmaz, gönderilecek bir şey yoktur).
+Local sohbetin sunucuya gitmesi istenmeyebilir.
+
+```
+╭──────────────────────────────────────────────────────────────────────╮
+│ Switch to CLOUD?                                                     │
+│ This local conversation has 12 messages (~9.8K tokens).              │
+│ Sending it means it leaves this computer and goes to OpenRouter …    │
+│ [s] send history   [n] new cloud conversation (send nothing)  [esc]  │
+╰──────────────────────────────────────────────────────────────────────╯
+```
+
+| Seçim | Sonuç |
+|---|---|
+| `s` | Geçmiş bir sonraki istekte olduğu gibi gönderilir (thinking hariç). Aşama 6'da tahmini maliyet de gösterilecek. |
+| `n` | Cloud boş bir sohbetle başlar; local geçmiş gönderilmez ve bağlamdan çıkar (ekranda görünmeye devam eder). |
+| `esc` | Geçiş iptal, local'de kalınır. |
+
+- Cevap akarken geçiş istenirse önce akış durdurulur.
+- Ollama araç çağrılarında olmayan ID'ler OpenAI formatı için geçişte üretilir.
+
+**Cloud → Local: onay sorulmaz** (veri bilgisayardan çıkmaz). Bütçe hesaplanır:
+`geçmiş + local prompt + çıktı payı ≤ num_ctx`.
+
+- Sığıyorsa geçmiş olduğu gibi gider; araç çıktıları local sınırına (2.000 token) göre yeniden kırpılır.
+- Sığmıyorsa **cloud modeli ayrılmadan önce compact yapar** (local model 16K'ya sığmayan geçmişi okuyamaz):
+  eski turların ≤ 400 tokenlık özeti + son 2–4 tur + değişen/açık dosya listesi + aktif görev.
+- Geçiş onaylandığı an local model arka planda yüklenmeye başlar.
+
+**Her iki yönde:**
+- Hedef tarafta olmayan araçların geçmişteki çağrıları düz metin nota çevrilir
+  (ör. local'de `webfetch` yok → `[webfetch: x.com okundu, sonuç: …]`).
+- Tokenizer farkı nedeniyle bağlam göstergesi ilk cevapta gerçek sayıyla düzelir.
+- Tam geçmiş oturum dosyasında kalır. Compact yalnızca gönderilen isteği küçültür; tekrar cloud'a
+  geçildiğinde sığdığı sürece tam geçmiş kullanılır.
+- Konuşmaya bir ayraç düşülür: `── switched to CLOUD ──` + ne gönderildiği / özetlendiği.
 
 ---
 

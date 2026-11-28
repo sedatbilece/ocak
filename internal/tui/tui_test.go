@@ -139,6 +139,92 @@ func TestEscStopsStream(t *testing.T) {
 	}
 }
 
+// chatOnce sends one message and drains the fake reply.
+func chatOnce(t *testing.T, m Model, text string) Model {
+	t.Helper()
+	m = typeText(m, text)
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	return drive(t, next.(Model), cmd)
+}
+
+func press(m Model, k tea.KeyMsg) Model {
+	next, _ := m.Update(k)
+	return next.(Model)
+}
+
+func runes(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+
+func TestSwitchToCloudWithoutHistoryNeedsNoConfirm(t *testing.T) {
+	m := press(newTestModel(), tea.KeyMsg{Type: tea.KeyShiftTab})
+	if m.confirm != nil {
+		t.Fatal("dialog opened with empty history")
+	}
+	if m.cfg.General.Side != config.SideCloud {
+		t.Fatalf("side = %q", m.cfg.General.Side)
+	}
+}
+
+func TestSwitchToCloudAsksAndSendsHistory(t *testing.T) {
+	m := chatOnce(t, newTestModel(), "secret local stuff")
+	m = press(m, tea.KeyMsg{Type: tea.KeyShiftTab})
+	if m.confirm == nil {
+		t.Fatal("no confirmation dialog")
+	}
+	if m.cfg.General.Side != config.SideLocal {
+		t.Fatal("switched before confirmation")
+	}
+	if !strings.Contains(m.View(), "Switch to CLOUD?") {
+		t.Error("dialog not rendered")
+	}
+	// Other keys are swallowed while the dialog is open.
+	m = press(m, runes("x"))
+	if m.confirm == nil || m.ta.Value() != "" {
+		t.Fatal("dialog leaked keys to the input")
+	}
+	m = press(m, runes("s"))
+	if m.confirm != nil || m.cfg.General.Side != config.SideCloud {
+		t.Fatalf("after s: confirm=%v side=%q", m.confirm, m.cfg.General.Side)
+	}
+	if len(m.history) != 2 {
+		t.Errorf("history should be kept, got %d messages", len(m.history))
+	}
+}
+
+func TestSwitchToCloudNewConversationSendsNothing(t *testing.T) {
+	m := chatOnce(t, newTestModel(), "secret local stuff")
+	m = press(m, tea.KeyMsg{Type: tea.KeyShiftTab})
+	m = press(m, runes("n"))
+	if m.cfg.General.Side != config.SideCloud {
+		t.Fatalf("side = %q", m.cfg.General.Side)
+	}
+	if len(m.history) != 0 {
+		t.Errorf("history must be empty, got %d messages", len(m.history))
+	}
+}
+
+func TestSwitchToCloudCancel(t *testing.T) {
+	m := chatOnce(t, newTestModel(), "hi")
+	m = typeText(m, "/side cloud")
+	m = press(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.confirm == nil {
+		t.Fatal("/side cloud did not ask")
+	}
+	m = press(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.confirm != nil || m.cfg.General.Side != config.SideLocal || len(m.history) != 2 {
+		t.Fatalf("cancel changed state: confirm=%v side=%q history=%d", m.confirm, m.cfg.General.Side, len(m.history))
+	}
+}
+
+func TestSwitchToLocalNeverAsks(t *testing.T) {
+	m := newTestModel()
+	m.cfg.General.Side = config.SideCloud
+	m = chatOnce(t, m, "hi")
+	m = press(m, tea.KeyMsg{Type: tea.KeyShiftTab})
+	if m.confirm != nil || m.cfg.General.Side != config.SideLocal {
+		t.Fatalf("confirm=%v side=%q", m.confirm, m.cfg.General.Side)
+	}
+}
+
 func TestSlashCommands(t *testing.T) {
 	m := typeText(newTestModel(), "/side cloud")
 	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
