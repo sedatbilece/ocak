@@ -1,0 +1,19 @@
+# Derleme çıktıları
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Yerel ayarlar ve gizli bilgiler
+.env
+.env.*
+.ocak/
+*.local.toml
+
+# Editör / işletim sistemi
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
