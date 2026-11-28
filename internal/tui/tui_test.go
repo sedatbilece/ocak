@@ -146,10 +146,15 @@ func TestSlashCommands(t *testing.T) {
 	if m.cfg.General.Side != config.SideCloud {
 		t.Errorf("side = %q", m.cfg.General.Side)
 	}
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
 	m = next.(Model)
 	if m.cfg.General.Mode != config.ModePlan {
-		t.Errorf("mode = %q", m.cfg.General.Mode)
+		t.Errorf("tab: mode = %q, want plan", m.cfg.General.Mode)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	m = next.(Model)
+	if m.cfg.General.Side != config.SideLocal {
+		t.Errorf("shift+tab: side = %q, want local", m.cfg.General.Side)
 	}
 	m = typeText(m, "/clear")
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})

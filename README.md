@@ -17,8 +17,8 @@ go build -ldflags "-X main.version=0.0.1-stage0" -o bin\ocak.exe .\cmd\ocak
 go test ./...
 ```
 
-Kısayollar: `Enter` gönder, `Alt+Enter` yeni satır, `Esc` cevabı durdur, `Tab` local/cloud,
-`Shift+Tab` build/plan, `/help` komut listesi.
+Kısayollar: `Enter` gönder, `Alt+Enter` yeni satır, `Esc` cevabı durdur, `Tab` build/plan,
+`Shift+Tab` local/cloud, `/help` komut listesi.
 
 ## Neden?
 

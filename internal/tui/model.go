@@ -193,10 +193,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "enter":
 			return m.submit()
 		case "tab":
-			m.toggleSide()
+			m.toggleMode()
 			return m, nil
 		case "shift+tab":
-			m.toggleMode()
+			m.toggleSide()
 			return m, nil
 		case "pgup":
 			m.vp.SetYOffset(m.vp.YOffset - m.vp.Height + 1)
@@ -455,7 +455,7 @@ func (m Model) headerView() string {
 }
 
 func (m Model) hintView() string {
-	h := "enter send · alt+enter newline · tab side · shift+tab mode · /help"
+	h := "enter send · alt+enter newline · tab mode · shift+tab side · /help"
 	if m.streaming {
 		h = "esc stop · ctrl+c quit"
 	}

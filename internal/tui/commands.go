@@ -25,8 +25,8 @@ func parseCommand(input string) (cmd command, ok bool) {
 const helpText = `Commands
   /help             show this help
   /clear            clear the conversation
-  /side local|cloud switch side (Tab)
-  /mode build|plan  switch agent mode (Shift+Tab)
+  /mode build|plan  switch agent mode (Tab)
+  /side local|cloud switch side (Shift+Tab)
   /quit             exit (Ctrl+C)
 
 Keys

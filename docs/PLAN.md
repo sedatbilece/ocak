@@ -194,7 +194,7 @@ Usage olayı → StatusBar + oturum kaydı
 | Çıktı payı | 2.048 | 8.192 |
 | Durum göstergesi | GPU, VRAM, CPU/GPU oranı | Maliyet, kredi |
 
-Geçiş: `Tab` (ya da `/side local|cloud`). Geçişte oturum korunur. Geçmiş yeni modelin bağlamına sığmıyorsa
+Geçiş: `Shift+Tab` (ya da `/side local|cloud`). Geçişte oturum korunur. Geçmiş yeni modelin bağlamına sığmıyorsa
 geçiş öncesi otomatik özet alınır ve kullanıcıya gösterilir.
 
 ### 4.2. Ajan modları
@@ -204,7 +204,7 @@ geçiş öncesi otomatik özet alınır ve kullanıcıya gösterilir.
 | `build` | Varsayılan, dosya düzenler ve komut çalıştırır | Tam set (izinlere tabi) |
 | `plan` | Yalnızca okur ve plan yazar | read, grep, glob, ls |
 
-Mod değişimi: `Shift+Tab`. Modlar config'ten eklenebilir (ör. `review` modu = plan + özel prompt).
+Mod değişimi: `Tab`. Modlar config'ten eklenebilir (ör. `review` modu = plan + özel prompt).
 
 ---
 
@@ -375,8 +375,8 @@ NVIDIA dışı kartlarda GPU alanı "bilinmiyor" gösterilir; VRAM bilgisi yine 
 | Tuş | İşlev |
 |---|---|
 | `Enter` / `Shift+Enter` | Gönder / yeni satır |
-| `Tab` | Local ↔ Cloud |
-| `Shift+Tab` | build ↔ plan |
+| `Tab` | build ↔ plan |
+| `Shift+Tab` | Local ↔ Cloud |
 | `Esc` | Akışı / aracı iptal et |
 | `Ctrl+P` | Komut paleti |
 | `Ctrl+M` | Model seçici |
