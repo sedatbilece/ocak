@@ -141,7 +141,7 @@ func TestSettingsScreenEditAndSave(t *testing.T) {
 
 	// Local tab: context +1 step, think on.
 	m = pressAll(m, keyOf(tea.KeyTab), keyOf(tea.KeyDown), keyOf(tea.KeyDown), keyOf(tea.KeyRight))
-	if m.settings.draft.Local.NumCtx != 24576 {
+	if m.settings.draft.Local.NumCtx != 20480 {
 		t.Fatalf("draft num_ctx = %d", m.settings.draft.Local.NumCtx)
 	}
 	m = pressAll(m, keyOf(tea.KeyDown), keyOf(tea.KeyDown), keyOf(tea.KeySpace))
@@ -175,10 +175,10 @@ func TestSettingsScreenEditAndSave(t *testing.T) {
 		t.Fatal("still open after saving")
 	}
 	saved := loadCfg(t, path)
-	if saved.Local.NumCtx != 24576 || !saved.Local.Think || saved.Local.KeepAlive != "1h" || saved.Permissions.Edit != config.PermAllow {
+	if saved.Local.NumCtx != 20480 || !saved.Local.Think || saved.Local.KeepAlive != "1h" || saved.Permissions.Edit != config.PermAllow {
 		t.Errorf("saved local=%+v perms=%+v", saved.Local, saved.Permissions)
 	}
-	if m.cfg.Local.NumCtx != 24576 || m.cfg.Permissions.Edit != config.PermAllow {
+	if m.cfg.Local.NumCtx != 20480 || m.cfg.Permissions.Edit != config.PermAllow {
 		t.Error("running config not updated")
 	}
 	if !strings.Contains(m.renderEntries(), "saved 4 setting(s)") {

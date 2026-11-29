@@ -567,8 +567,15 @@ func (m Model) statusInfo() statusInfo {
 	if m.cfg.General.Side == config.SideCloud {
 		ctxMax = m.modelInfo.ContextLength
 	}
-	if m.provStatus.State == provider.StateReady && m.provStatus.ContextLength > 0 {
-		ctxMax = m.provStatus.ContextLength
+	// The bar shows the context ocak sends. Ollama may still hold the model
+	// with another size (an earlier session, another program); that is shown
+	// next to the state and changes with the next message.
+	loadedCtx := 0
+	if m.cfg.General.Side == config.SideLocal && m.provStatus.State == provider.StateReady && m.provStatus.ContextLength > 0 {
+		loadedCtx = m.provStatus.ContextLength
+		if ctxMax <= 0 {
+			ctxMax = loadedCtx
+		}
 	}
 	state := m.provStatus.State
 	if state == "" {
@@ -587,6 +594,7 @@ func (m Model) statusInfo() statusInfo {
 		GPU:         m.gpu,
 		GPUNote:     m.gpuNote,
 		GPUFrac:     -1,
+		LoadedCtx:   loadedCtx,
 
 		LastCost:    m.lastCost,
 		SessionCost: m.sessionCost,

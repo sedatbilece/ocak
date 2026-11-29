@@ -27,7 +27,7 @@ const (
 )
 
 var (
-	ctxPresets     = []int{4096, 8192, 16384, 32768, 65536, 131072}
+	ctxPresets     = config.ContextSteps
 	predictPresets = []int{512, 1024, 2048, 4096, 8192}
 	toolModes      = []string{config.ToolModeAuto, config.ToolModeNative, config.ToolModeText}
 )

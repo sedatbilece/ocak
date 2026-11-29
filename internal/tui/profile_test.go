@@ -86,14 +86,14 @@ func TestProfilePanelSavesChangedValues(t *testing.T) {
 	if m.profile == nil || m.profile.id != "big:8b" || m.profile.ctx() != 16384 {
 		t.Fatalf("panel = %+v", m.profile)
 	}
-	m = press(m, keyOf(tea.KeyRight)) // ctx 16K -> 32K
+	m = press(m, keyOf(tea.KeyRight)) // ctx 16K -> 20K (the next step)
 	m = press(m, keyOf(tea.KeyDown))
 	m = press(m, keyOf(tea.KeyLeft)) // output 2K -> 1K
 	m = press(m, keyOf(tea.KeyDown))
 	m = press(m, keyOf(tea.KeySpace)) // thinking off -> on
 	m = press(m, keyOf(tea.KeyEnter))
 
-	want := config.ModelProfile{NumCtx: 32768, NumPredict: 1024}
+	want := config.ModelProfile{NumCtx: 20480, NumPredict: 1024}
 	saved, _, err := config.Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestProfilePanelSavesChangedValues(t *testing.T) {
 	next, cmd := m.Update(keyOf(tea.KeyEnter))
 	runAll(t, next.(Model), cmd)
 	r := p.lastReq
-	if r.NumCtx != 32768 || r.MaxTokens != 1024 || r.Think == nil || !*r.Think {
+	if r.NumCtx != 20480 || r.MaxTokens != 1024 || r.Think == nil || !*r.Think {
 		t.Errorf("request ctx=%d max=%d think=%v", r.NumCtx, r.MaxTokens, r.Think)
 	}
 }
@@ -145,5 +145,22 @@ func TestOutputLimitStaysBelowContext(t *testing.T) {
 	p.change(1)
 	if p.think {
 		t.Error("thinking enabled on a model without support")
+	}
+}
+
+func TestProfileContextStepsIncludeIntermediateSizes(t *testing.T) {
+	opts := optionsWith(ctxPresets, 49152, 262144)
+	var ks []string
+	for _, o := range opts {
+		ks = append(ks, formatCtx(o))
+	}
+	got := strings.Join(ks, " ")
+	if !strings.Contains(got, "16K 20K 24K 32K 40K 48K 56K 64K") {
+		t.Errorf("steps = %s", got)
+	}
+	// A model with a 40K maximum offers it as the last step.
+	opts = optionsWith(ctxPresets, 16384, 40000)
+	if last := opts[len(opts)-1]; last != 40000 {
+		t.Errorf("last step = %d, want the model maximum", last)
 	}
 }

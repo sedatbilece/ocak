@@ -170,3 +170,16 @@ func TestLayoutFollowsStatusHeight(t *testing.T) {
 		t.Errorf("viewport %d on cloud, %d on local", m.vp.Height, local)
 	}
 }
+
+func TestStatusShowsContextOcakSendsAndPendingReload(t *testing.T) {
+	s := statusInfo{Side: config.SideLocal, Mode: config.ModeBuild, Model: "q", State: provider.StateReady,
+		ContextUsed: 10700, ContextMax: 49152, LoadedCtx: 16384, GPUFrac: -1}
+	out := renderStatus(s, 160)
+	if !strings.Contains(out, "10.7K/48K") || !strings.Contains(out, "loaded 16K → 48K next message") {
+		t.Errorf("status:\n%s", out)
+	}
+	s.LoadedCtx = 49152
+	if out := renderStatus(s, 160); strings.Contains(out, "next message") {
+		t.Errorf("reload shown although sizes match:\n%s", out)
+	}
+}

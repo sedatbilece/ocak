@@ -51,6 +51,19 @@ Yol haritası: [docs/PLAN.md § 11](docs/PLAN.md#11-yol-haritası)
 
 Gereksinimler: Go 1.27+, [Ollama](https://ollama.com) (0.40+ önerilir), isteğe bağlı NVIDIA sürücüsü (`nvidia-smi`).
 
+Her terminalden `ocak` diye çağırmak için kur (yönetici gerekmez). Betik derler, `%LOCALAPPDATA%\Programs\ocak`
+klasörüne kopyalar ve bu klasörü kullanıcı PATH'ine bir kez ekler. Güncellemek için aynı komutu yeniden çalıştır;
+ocak açıkken de çalışır.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+```
+
+`-NoPath` PATH'e dokunmaz, `-InstallDir <klasör>` başka yere kurar, `-Uninstall` exe'yi ve PATH girdisini kaldırır
+(config ve kayıtlı key `%APPDATA%\ocak`'ta kalır).
+
+Kurmadan, yalnızca derlemek için:
+
 ```powershell
 go build -o bin\ocak.exe .\cmd\ocak
 ```

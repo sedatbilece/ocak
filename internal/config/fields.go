@@ -214,9 +214,23 @@ func permField(key, label, help string, ptr func(*Config) *Permission) Field {
 }
 
 var (
-	ctxSteps     = []float64{4096, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072}
+	ctxSteps     = floats(ContextSteps)
 	predictSteps = []float64{512, 1024, 2048, 4096, 8192, 16384}
 )
+
+// ContextSteps are the num_ctx values offered by ←/→ in /settings and the
+// /model panel: 4K steps up to 24K, 8K steps up to 64K, then wider. Model
+// limits (and the current value) are added where they are used.
+var ContextSteps = []int{4096, 8192, 12288, 16384, 20480, 24576, 32768, 40960, 49152, 57344, 65536,
+	81920, 98304, 131072, 196608, 262144}
+
+func floats(v []int) []float64 {
+	out := make([]float64, len(v))
+	for i, n := range v {
+		out[i] = float64(n)
+	}
+	return out
+}
 
 // Fields lists every editable setting, grouped by tab.
 func Fields() []Field {

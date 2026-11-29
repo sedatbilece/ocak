@@ -30,6 +30,7 @@ type statusInfo struct {
 	GPUNote    string              // why GPU is nil: "off", "n/a", an error
 	GPUFrac    float64             // model share in VRAM, 0..1; -1 unknown
 	ModelBytes int64               // model size in memory (Ollama)
+	LoadedCtx  int                 // context the model is loaded with now; 0 unknown
 
 	// Cloud side (stage 6).
 	LastCost    float64 // USD, last request
@@ -113,6 +114,9 @@ func renderMainLine(s statusInfo, width int) string {
 	state := string(s.State)
 	if s.State == provider.StateReady && s.LoadedLeft > 0 {
 		state = "loaded " + formatDuration(s.LoadedLeft)
+	}
+	if s.State == provider.StateReady && s.LoadedCtx > 0 && s.ContextMax > 0 && s.LoadedCtx != s.ContextMax {
+		state = fmt.Sprintf("loaded %s → %s next message", formatCtx(s.LoadedCtx), formatCtx(s.ContextMax))
 	}
 	left := side + styleStatus.Render(" "+model+" ") + stateDot + styleStatusMuted.Render(" "+state+" ")
 
