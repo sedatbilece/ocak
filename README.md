@@ -92,13 +92,16 @@ go build -o bin\ocak.exe .\cmd\ocak
 | `Shift+Tab` | Taraf: local ↔ cloud |
 | `PgUp` / `PgDn` | Sohbeti kaydır |
 
+`/` yazınca komut menüsü açılır: ↑/↓ seç, Tab tamamla, Enter çalıştır, Esc kapat.
+
 | Komut | İş |
 |---|---|
 | `/model`, `/model <ad>` | Model seç ve profilini ayarla |
 | `/settings`, `/set`, `/get` | Ayarları görüntüle ve değiştir |
 | `/tokens` | Son isteğin token dökümü |
 | `/mode`, `/side` | Mod ve taraf değiştir |
-| `/clear`, `/help`, `/quit` | |
+| `/clear`, `/quit` | |
+| `/help`, `/help <komut>` | Komut listesi ve kullanım; tek komutun ayrıntısı |
 
 Araç onayında: `[y]` evet, `[n]` hayır, `[a]` bu oturumda hep, `[esc]` hayır ve turu bitir.
 

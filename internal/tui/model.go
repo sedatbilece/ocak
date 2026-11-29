@@ -139,6 +139,12 @@ type Model struct {
 	settings *settingsScreen // non-nil while /settings is open
 	// pendingProfile is the model whose settings panel opens once its details arrive.
 	pendingProfile string
+
+	// "/" command menu: selected row, the input it was for, and the input
+	// text the menu was closed for with Esc (it reopens once the text changes).
+	slashSel       int
+	slashInput     string
+	slashDismissed string
 }
 
 // New builds the root model.
@@ -303,6 +309,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.confirm != nil {
 			return m.handleConfirmKey(msg)
 		}
+		if rows := m.slashMenu(); len(rows) > 0 {
+			if next, c, ok := m.handleSlashMenuKey(msg, rows); ok {
+				return next, c
+			}
+		}
 		switch msg.String() {
 		case "ctrl+c":
 			m.stopStream("")
@@ -333,6 +344,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	var c tea.Cmd
 	m.ta, c = m.ta.Update(msg)
+	m.syncSlashMenu()
 	cmds = append(cmds, c)
 	return m, tea.Batch(cmds...)
 }
@@ -366,8 +378,12 @@ func (m Model) View() string {
 		inputArea = m.confirmView(m.width)
 	case m.keyDlg != nil:
 		inputArea = m.keyDialogView(m.width)
+	default:
+		if rows := m.slashMenu(); len(rows) > 0 {
+			inputArea = lipgloss.JoinVertical(lipgloss.Left, inputArea, m.slashMenuView(rows, m.width))
+		}
 	}
-	if m.ask != nil || m.profile != nil || m.picker != nil || m.confirm != nil || m.keyDlg != nil {
+	if lipgloss.Height(inputArea) > inputLines+inputChrome {
 		// Dialogs can be taller than the input box; shrink the view to fit.
 		extra := lipgloss.Height(inputArea) - (inputLines + inputChrome)
 		if extra > 0 && m.vp.Height-extra >= 1 {
@@ -389,7 +405,13 @@ func (m Model) View() string {
 func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 	switch c.Name {
 	case "help", "?":
-		m.addEntry(entryNote, helpText)
+		if len(c.Args) == 0 {
+			m.addEntry(entryNote, helpText())
+		} else if spec, ok := findCommand(c.Args[0]); ok {
+			m.addEntry(entryNote, commandHelp(spec))
+		} else {
+			m.addEntry(entryError, fmt.Sprintf("unknown command /%s — type /help", strings.TrimPrefix(c.Args[0], "/")))
+		}
 	case "clear":
 		m.stopStream("")
 		m.entries, m.history, m.ctxUsed, m.tokPerSec = nil, nil, 0, 0
@@ -549,12 +571,15 @@ func (m Model) headerView() string {
 }
 
 func (m Model) hintView() string {
-	h := "enter send · alt+enter newline · tab mode · shift+tab side · /help"
+	h := "enter send · alt+enter newline · tab mode · shift+tab side · / commands"
 	if s := m.settings; s != nil {
 		h = "tab next tab · ↑/↓ field · ←/→ change · enter edit · ctrl+s save · esc close"
 		if s.editing {
 			h = "enter accept · esc cancel"
 		}
+	} else if m.ask == nil && m.picker == nil && m.profile == nil && m.confirm == nil && m.keyDlg == nil &&
+		len(m.slashMenu()) > 0 {
+		h = "↑/↓ select · tab complete · enter run · esc close"
 	} else if m.streaming {
 		h = "esc stop · ctrl+c quit"
 	}
