@@ -44,6 +44,32 @@ type ArchInfo struct {
 	Layers  int
 	KVHeads int
 	HeadDim int
+	// KVLayers is how many layers keep a KV cache. Hybrid models (Qwen3.5:
+	// attention every 4th layer, recurrent layers between) have fewer than
+	// Layers; 0 means "all layers".
+	KVLayers int
+	// KeyLen and ValueLen are per-head sizes when they differ from HeadDim.
+	KeyLen, ValueLen int
+}
+
+// CacheLayers returns the number of layers with a KV cache.
+func (a ArchInfo) CacheLayers() int {
+	if a.KVLayers > 0 {
+		return a.KVLayers
+	}
+	return a.Layers
+}
+
+// KVElementsPerToken returns the KV-cache elements one context token needs.
+func (a ArchInfo) KVElementsPerToken() int {
+	k, v := a.KeyLen, a.ValueLen
+	if k == 0 {
+		k = a.HeadDim
+	}
+	if v == 0 {
+		v = a.HeadDim
+	}
+	return a.CacheLayers() * a.KVHeads * (k + v)
 }
 
 // Role is a chat message role.

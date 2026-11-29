@@ -43,6 +43,7 @@ func (m *Model) applySide(target config.Side, detail string) tea.Cmd {
 	m.cfg.General.Side = target
 	m.prov = m.opts.providerFor(target)
 	m.provStatus = provider.Status{}
+	m.layout() // the status bar has two lines on the local side, one on the cloud side
 	line := fmt.Sprintf("── switched to %s ──", sideLabel(target))
 	if detail != "" {
 		line += "\n" + detail

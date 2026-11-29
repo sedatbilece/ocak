@@ -243,6 +243,33 @@ func saveModelProfile(path, id string, update func(config.ModelProfile) config.M
 	return config.Save(path, cfg)
 }
 
+// vramNote describes the estimated memory for a context size and how it
+// compares with the free VRAM (PLAN.md L5): green fits, yellow is tight
+// (over 90%), red spills to the CPU.
+func (m Model) vramNote(mi provider.ModelInfo, ctx int) (string, lipgloss.Style) {
+	est, measured := m.vram.Estimate(mi, ctx)
+	if est <= 0 {
+		return "num_ctx · more context uses more VRAM", styleHint
+	}
+	approx := "≈"
+	if !measured {
+		approx = "~" // formula only: this model has not been loaded yet
+	}
+	note := fmt.Sprintf("%s%.1f GB", approx, float64(est)/1e9)
+	avail, ok := m.vramAvailable()
+	if !ok {
+		return note + " (GPU size unknown)", styleHint
+	}
+	note += fmt.Sprintf(" of %.1f GB free VRAM", float64(avail)/1e9)
+	switch r := float64(est) / float64(avail); {
+	case r > 1:
+		return note + " · spills to CPU (slow)", lipgloss.NewStyle().Foreground(colDanger)
+	case r > 0.9:
+		return note + " · tight", lipgloss.NewStyle().Foreground(colWarn)
+	}
+	return note, lipgloss.NewStyle().Foreground(colOK)
+}
+
 // toolModeNote explains the selected tool-call mode for this model.
 func toolModeNote(mode string, supportsTools bool) string {
 	switch mode {
@@ -278,19 +305,23 @@ func (m Model) profileView(width int) string {
 	if !p.canThink {
 		think, thinkNote = "off", "not supported by this model"
 	}
-	rows := []struct{ label, value, note string }{
-		{"Context", formatCtx(p.ctx()), "num_ctx · more context uses more VRAM"},
-		{"Output limit", formatCtx(p.pred()), "num_predict · max tokens per reply"},
-		{"Thinking", think, thinkNote},
-		{"Tool calls", p.toolMode(), toolModeNote(p.toolMode(), p.info.SupportsTools)},
+	ctxNote, ctxStyle := m.vramNote(p.info, p.ctx())
+	rows := []struct {
+		label, value, note string
+		style              lipgloss.Style
+	}{
+		{"Context", formatCtx(p.ctx()), ctxNote, ctxStyle},
+		{"Output limit", formatCtx(p.pred()), "num_predict · max tokens per reply", styleHint},
+		{"Thinking", think, thinkNote, styleHint},
+		{"Tool calls", p.toolMode(), toolModeNote(p.toolMode(), p.info.SupportsTools), styleHint},
 	}
 	var lines []string
 	for i, r := range rows {
 		val := fmt.Sprintf("‹ %-5s ›", r.value)
-		line := fmt.Sprintf("%-13s %s  %s", r.label, val, styleHint.Render(r.note))
+		line := fmt.Sprintf("%-13s %s  %s", r.label, val, r.style.Render(r.note))
 		if i == p.field {
 			line = stylePickerCursor.Render("› ") + stylePickerCursor.Render(fmt.Sprintf("%-13s %s", r.label, val)) +
-				"  " + styleHint.Render(r.note)
+				"  " + r.style.Render(r.note)
 		} else {
 			line = "  " + line
 		}

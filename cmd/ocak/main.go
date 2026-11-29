@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -73,6 +74,9 @@ func run() error {
 	}
 
 	wd, _ := os.Getwd()
+	// Cancelling ctx stops background work such as the nvidia-smi watcher.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	m := tui.New(tui.Options{
 		Config:     cfg,
 		Providers:  selectProviders(cfg),
@@ -80,6 +84,8 @@ func run() error {
 		Version:    version,
 		Workdir:    wd,
 		Notice:     notice,
+		Monitor:    true,
+		Context:    ctx,
 	})
 	_, err = tea.NewProgram(m, tea.WithAltScreen()).Run()
 	return err

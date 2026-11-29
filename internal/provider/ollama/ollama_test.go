@@ -97,7 +97,7 @@ func TestModelDetailsFromShow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := provider.ArchInfo{Layers: 36, KVHeads: 8, HeadDim: 128}
+	want := provider.ArchInfo{Layers: 36, KVHeads: 8, HeadDim: 128, KeyLen: 128}
 	if mi.ContextLength != 40960 || mi.Arch != want {
 		t.Errorf("ctx=%d arch=%+v", mi.ContextLength, mi.Arch)
 	}

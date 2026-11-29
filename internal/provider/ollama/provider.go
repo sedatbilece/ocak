@@ -131,6 +131,20 @@ func infoFromShow(id string, s showResponse) provider.ModelInfo {
 	if mi.Arch.KVHeads == 0 {
 		mi.Arch.KVHeads = get("attention.head_count")
 	}
+	mi.Arch.KeyLen = get("attention.key_length")
+	mi.Arch.ValueLen = get("attention.value_length")
+	// Hybrid models: only some layers are attention layers with a KV cache.
+	if rec, ok := s.ModelInfo[arch+".attention.recurrent_layers"].([]any); ok && len(rec) > 0 {
+		n := 0
+		for _, v := range rec {
+			if b, ok := v.(bool); ok && !b {
+				n++
+			}
+		}
+		mi.Arch.KVLayers = n
+	} else if every := get("full_attention_interval"); every > 1 && mi.Arch.Layers > 0 {
+		mi.Arch.KVLayers = mi.Arch.Layers / every
+	}
 	return mi
 }
 

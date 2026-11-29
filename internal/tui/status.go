@@ -3,10 +3,12 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/sedatbilece/ocak/internal/config"
 	"github.com/sedatbilece/ocak/internal/provider"
+	"github.com/sedatbilece/ocak/internal/telemetry"
 )
 
 // statusInfo is everything the status bar shows. It is plain data so the
@@ -21,6 +23,21 @@ type statusInfo struct {
 	TokPerSec   float64
 	Streaming   bool
 	Provider    string
+
+	// Local side (stage 4).
+	LoadedLeft time.Duration       // keep_alive time left; 0 = unknown
+	GPU        *telemetry.GPUStats // nil when not available
+	GPUNote    string              // why GPU is nil: "off", "n/a", an error
+	GPUFrac    float64             // model share in VRAM, 0..1; -1 unknown
+	ModelBytes int64               // model size in memory (Ollama)
+}
+
+// statusHeight is the number of lines the status bar takes.
+func (s statusInfo) statusHeight() int {
+	if s.Side == config.SideLocal {
+		return 2
+	}
+	return 1
 }
 
 // formatTokens renders 7234 as "7.2K" and 512 as "512".
@@ -64,8 +81,18 @@ func contextText(used, max int) string {
 	return fmt.Sprintf("%s/%s %d%%", formatTokens(used), formatCtx(max), pct)
 }
 
-// renderStatus draws the one-line status bar at the given width.
+// renderStatus draws the status bar: one line on the cloud side, two on the
+// local side (model and context, then GPU).
 func renderStatus(s statusInfo, width int) string {
+	first := renderMainLine(s, width)
+	if s.Side != config.SideLocal {
+		return first
+	}
+	return first + "\n" + renderGPULine(s, width)
+}
+
+// renderMainLine is the side, model, state, context and mode line.
+func renderMainLine(s statusInfo, width int) string {
 	local := s.Side == config.SideLocal
 	side := sideStyle(local).Render(strings.ToUpper(string(s.Side)))
 
@@ -74,7 +101,11 @@ func renderStatus(s statusInfo, width int) string {
 		model = "no model"
 	}
 	stateDot := lipgloss.NewStyle().Background(colBarBack).Foreground(stateColor(s.State)).Render("●")
-	left := side + styleStatus.Render(" "+model+" ") + stateDot + styleStatusMuted.Render(" "+string(s.State)+" ")
+	state := string(s.State)
+	if s.State == provider.StateReady && s.LoadedLeft > 0 {
+		state = "loaded " + formatDuration(s.LoadedLeft)
+	}
+	left := side + styleStatus.Render(" "+model+" ") + stateDot + styleStatusMuted.Render(" "+state+" ")
 
 	ratio := 0.0
 	if s.ContextMax > 0 {
@@ -87,11 +118,8 @@ func renderStatus(s statusInfo, width int) string {
 	if s.Streaming {
 		right += styleStatusMuted.Render(" streaming… ")
 	}
-	if s.TokPerSec > 0 {
+	if s.TokPerSec > 0 && !local { // local shows speed on the GPU line
 		right += styleStatus.Render(fmt.Sprintf(" %.0f tok/s ", s.TokPerSec))
-	}
-	if local {
-		right += styleStatusMuted.Render(" GPU n/a ")
 	}
 	right += styleStatusMuted.Render(" " + string(s.Mode) + " ")
 
@@ -110,6 +138,77 @@ func renderStatus(s statusInfo, width int) string {
 	}
 	line := left + ctx + styleStatus.Render(strings.Repeat(" ", gap)) + right
 	return lipgloss.NewStyle().MaxWidth(width).Render(line)
+}
+
+// renderGPULine is the local side's second line, e.g.
+// "GPU RTX 4060 Ti ▕███░░░▏ 54% · VRAM 6.9/8.0 GB · 61°C · 120 W · model 100% GPU   38 tok/s".
+func renderGPULine(s statusInfo, width int) string {
+	bg := func(c lipgloss.AdaptiveColor) lipgloss.Style {
+		return lipgloss.NewStyle().Background(colBarBack).Foreground(c)
+	}
+	sep := styleStatusMuted.Render(" · ")
+	var parts []string
+	if g := s.GPU; g != nil {
+		parts = append(parts, styleStatusMuted.Render(" GPU ")+styleStatus.Render(g.ShortName()+" ")+
+			bg(colAccent).Render("▕"+contextBar(g.Util, 100, 6)+"▏")+styleStatus.Render(fmt.Sprintf(" %d%%", g.Util)))
+		mem := float64(g.MemUsedMB) / float64(g.MemTotalMB)
+		parts = append(parts, styleStatusMuted.Render("VRAM ")+
+			bg(levelColor(mem)).Render(fmt.Sprintf("%.1f/%.1f GB", float64(g.MemUsedMB)/1024, float64(g.MemTotalMB)/1024)))
+		if g.TempC >= 0 {
+			tc := colText
+			switch {
+			case g.TempC >= 85:
+				tc = colDanger
+			case g.TempC >= 75:
+				tc = colWarn
+			}
+			parts = append(parts, bg(tc).Render(fmt.Sprintf("%.0f°C", g.TempC)))
+		}
+		if g.PowerW >= 0 {
+			parts = append(parts, styleStatus.Render(fmt.Sprintf("%.0f W", g.PowerW)))
+		}
+	} else {
+		note := s.GPUNote
+		if note == "" {
+			note = "n/a"
+		}
+		parts = append(parts, styleStatusMuted.Render(" GPU "+note))
+	}
+	switch {
+	case s.GPUFrac >= 0 && s.GPUFrac < 0.995:
+		gpu := int(s.GPUFrac*100 + 0.5)
+		parts = append(parts, lipgloss.NewStyle().Background(colDanger).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).
+			Render(fmt.Sprintf(" model GPU %d%% / CPU %d%% ", gpu, 100-gpu)))
+	case s.GPUFrac >= 0:
+		label := "model 100% GPU"
+		if s.ModelBytes > 0 {
+			label = fmt.Sprintf("model %.1f GB · 100%% GPU", float64(s.ModelBytes)/1e9)
+		}
+		parts = append(parts, bg(colOK).Render(label))
+	}
+	left := strings.Join(parts, sep)
+
+	right := ""
+	if s.TokPerSec > 0 {
+		right = styleStatus.Render(fmt.Sprintf(" %.0f tok/s ", s.TokPerSec))
+	}
+	gap := width - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 0 {
+		gap = 0
+	}
+	return lipgloss.NewStyle().MaxWidth(width).Render(left + styleStatus.Render(strings.Repeat(" ", gap)) + right)
+}
+
+// formatDuration renders a keep_alive countdown: "28m", "1h05m", "45s".
+func formatDuration(d time.Duration) string {
+	switch {
+	case d >= time.Hour:
+		return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
+	case d >= time.Minute:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	default:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
 }
 
 func stateColor(st provider.ModelState) lipgloss.AdaptiveColor {

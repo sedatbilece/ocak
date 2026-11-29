@@ -3,7 +3,8 @@
 Terminal üzerinde çalışan, yerel (Ollama) ve bulut (OpenRouter) modellerle kullanılan bir kodlama ajanı.
 Go ile yazılır, tek `.exe` olarak dağıtılır.
 
-> Durum: **Aşama 3 (bağlam yönetimi)**. Uzun oturumlarda eski araç çıktıları kısaltılır, eski turlar özetlenir; `/tokens` son isteğin token dökümünü gösterir.
+> Durum: **Aşama 4 (GPU + durum)**. Durum çubuğunda canlı GPU/VRAM/sıcaklık, modelin GPU payı ve CPU'ya taşma uyarısı; `/model` panelinde tahmini VRAM.
+> Aşama 3: Uzun oturumlarda eski araç çıktıları kısaltılır, eski turlar özetlenir; `/tokens` son isteğin token dökümünü gösterir.
 > Local taraf Ollama'ya native API ile bağlanıyor ve ajan
 > `read`, `grep`, `glob`, `edit`, `write`, `bash` araçlarını kullanıyor. `edit`, `write` ve `bash` önce
 > izin ister. Cloud taraf Aşama 6'ya kadar sahte sağlayıcıyı kullanıyor.
@@ -13,7 +14,7 @@ Go ile yazılır, tek `.exe` olarak dağıtılır.
 Go 1.27+ gerekir (`go.mod` ile aynı).
 
 ```powershell
-go build -ldflags "-X main.version=0.0.4-stage3" -o bin\ocak.exe .\cmd\ocak
+go build -ldflags "-X main.version=0.0.5-stage4" -o bin\ocak.exe .\cmd\ocak
 .\bin\ocak.exe                # arayüzü açar
 .\bin\ocak.exe -init-config   # %APPDATA%\ocak\config.toml dosyasını varsayılanlarla oluşturur
 .\bin\ocak.exe -version
@@ -24,6 +25,12 @@ Gerçek Ollama ile entegrasyon testi (sunucu açık olmalı):
 
 ```powershell
 $env:OCAK_OLLAMA_MODEL = "qwen35-coder:latest"; go test ./internal/provider/ollama -run Real -v
+```
+
+Canlı durum testi (gerçek GPU ve Ollama; qwen3 8B'yi 32K bağlamla yükleyip CPU'ya taşma uyarısını dener):
+
+```powershell
+$env:OCAK_LIVE = "1"; go test ./internal/tui -run Live -v -timeout 10m
 ```
 
 Düzenleme değerlendirmesi (10 küçük görev, Aşama 2 ölçütü ≥ 8/10; birkaç dakika sürer):

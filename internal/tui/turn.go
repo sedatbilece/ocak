@@ -128,7 +128,7 @@ func (m *Model) handleStream(msg streamEventMsg) (Model, tea.Cmd) {
 	case agent.EventNote:
 		m.addEntry(entryNote, ev.Text)
 	case agent.EventWarning:
-		m.addEntry(entryError, "⚠ "+ev.Text)
+		m.addEntry(entryWarning, ev.Text)
 	case agent.EventCompacted:
 		m.history = ev.History
 		m.addEntry(entryNote, "── "+ev.Text+" ──\nThe conversation above stays on screen; the model sees the summary instead.")

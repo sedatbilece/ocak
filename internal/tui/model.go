@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
@@ -19,6 +20,8 @@ import (
 	"github.com/sedatbilece/ocak/internal/config"
 	"github.com/sedatbilece/ocak/internal/permission"
 	"github.com/sedatbilece/ocak/internal/provider"
+	"github.com/sedatbilece/ocak/internal/provider/ollama"
+	"github.com/sedatbilece/ocak/internal/telemetry"
 	"github.com/sedatbilece/ocak/internal/tools"
 )
 
@@ -34,6 +37,11 @@ type Options struct {
 	Workdir    string
 	// Notice is shown as the first note in the conversation (e.g. config warnings).
 	Notice string
+	// Monitor starts the live status: the nvidia-smi watcher and the 5 s
+	// model status poll. Off in tests.
+	Monitor bool
+	// Context ends background work (the nvidia-smi watcher) when cancelled.
+	Context context.Context
 }
 
 type entryKind int
@@ -45,6 +53,7 @@ const (
 	entryError
 	entryTool      // a tool call and, once finished, its result summary
 	entryToolError // a tool call that failed or was refused
+	entryWarning   // something degrades the session (CPU spill, truncated prompt)
 )
 
 type entry struct {
@@ -58,7 +67,6 @@ const (
 	inputChrome = 2 // top and bottom border
 	headerLines = 1
 	hintLines   = 1
-	statusLines = 1
 )
 
 // Model is the root Bubble Tea model.
@@ -97,6 +105,16 @@ type Model struct {
 	ctxUsed    int
 	tokPerSec  float64
 
+	// Local status (stage 4).
+	gpu         *telemetry.GPUStats
+	gpuNote     string
+	gpuCh       <-chan telemetry.GPUStats
+	gpuSamples  int // GPU samples received (tests)
+	polls       int // model status polls answered (tests)
+	vram        *ollama.VRAMEstimator
+	spillWarned map[string]bool
+	spillWaits  map[string]int
+
 	confirm *sideConfirm  // non-nil while the local→cloud dialog is open
 	picker  *modelPicker  // non-nil while the model picker is open
 	profile *profilePanel // non-nil while the model settings panel is open
@@ -130,6 +148,10 @@ func New(opts Options) Model {
 		env:  tools.NewEnv(opts.Workdir, opts.Config.Local.ToolOutputLimit),
 		perm: permission.New(opts.Config.Permissions),
 		ctxm: &agent.ContextManager{},
+		vram: &ollama.VRAMEstimator{},
+
+		spillWarned: map[string]bool{},
+		spillWaits:  map[string]int{},
 	}
 	m.entries = append(m.entries, entry{entryNote,
 		fmt.Sprintf("ocak %s · provider: %s · type /help for commands", opts.Version, m.prov.Name())})
@@ -177,7 +199,7 @@ func waitEvent(id int, ch <-chan agent.Event) tea.Cmd {
 // --- bubbletea --------------------------------------------------------------
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, m.startupCmds(), m.spin.Tick)
+	return tea.Batch(textarea.Blink, m.startupCmds(), m.monitorCmds(), m.spin.Tick)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -192,13 +214,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case statusMsg:
-		if msg.err != nil {
-			m.provStatus = provider.Status{State: provider.StateError, Detail: msg.err.Error()}
-			m.addEntry(entryError, "provider status: "+msg.err.Error())
-		} else {
-			m.provStatus = msg.st
-		}
-		return m, nil
+		return m.handleStatus(msg)
+
+	case statusTickMsg:
+		return m.handleStatusTick()
+
+	case gpuStartMsg:
+		return m.handleGPUStart(msg)
+
+	case gpuMsg:
+		return m.handleGPU(msg)
 
 	case modelsMsg:
 		return m.handleModels(msg)
@@ -363,7 +388,7 @@ func (m *Model) layout() {
 		w = 20
 	}
 	m.ta.SetWidth(w - 4) // border + padding
-	vh := m.height - headerLines - (inputLines + inputChrome) - hintLines - statusLines
+	vh := m.height - headerLines - (inputLines + inputChrome) - hintLines - m.statusInfo().statusHeight()
 	if vh < 3 {
 		vh = 3
 	}
@@ -414,6 +439,8 @@ func (m Model) renderEntries() string {
 			b.WriteString(styleNote.Width(w).Render(e.text))
 		case entryError:
 			b.WriteString(styleError.Width(w).Render("✗ " + e.text))
+		case entryWarning:
+			b.WriteString(styleToolError.Bold(true).Width(w).Render("⚠ " + e.text))
 		}
 		b.WriteString("\n")
 	}
@@ -461,7 +488,7 @@ func (m Model) statusInfo() statusInfo {
 	if state == "" {
 		state = provider.StateUnknown
 	}
-	return statusInfo{
+	si := statusInfo{
 		Side:        m.cfg.General.Side,
 		Mode:        m.cfg.General.Mode,
 		Model:       model,
@@ -471,7 +498,20 @@ func (m Model) statusInfo() statusInfo {
 		TokPerSec:   m.tokPerSec,
 		Streaming:   m.streaming,
 		Provider:    m.prov.Name(),
+		GPU:         m.gpu,
+		GPUNote:     m.gpuNote,
+		GPUFrac:     -1,
 	}
+	if st := m.provStatus; st.State == provider.StateReady && st.SizeBytes > 0 {
+		si.GPUFrac = st.GPUFraction()
+		si.ModelBytes = st.SizeBytes
+		if !st.ExpiresAt.IsZero() {
+			if left := time.Until(st.ExpiresAt); left > 0 {
+				si.LoadedLeft = left
+			}
+		}
+	}
+	return si
 }
 
 // shortPath replaces the home directory with ~ and keeps the last two elements.
