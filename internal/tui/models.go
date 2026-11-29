@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/sedatbilece/ocak/internal/agent"
 	"github.com/sedatbilece/ocak/internal/config"
 	"github.com/sedatbilece/ocak/internal/provider"
 	"github.com/sedatbilece/ocak/prompts"
@@ -176,9 +177,13 @@ func (m Model) activeModel() string {
 
 // buildRequest assembles the chat request: system prompt plus history, and on
 // the local side the num_ctx / num_predict / think / keep_alive settings that
-// keep the context under the harness's control (PLAN.md L1).
-func (m Model) buildRequest() provider.ChatRequest {
+// keep the context under the harness's control (PLAN.md L1). Models without
+// native tool calling get the tool list in the system prompt.
+func (m Model) buildRequest(ag *agent.Agent) provider.ChatRequest {
 	sys := prompts.System(string(m.cfg.General.Side), string(m.cfg.General.Mode), m.opts.Workdir)
+	if ag != nil && ag.TextTools {
+		sys += agent.TextToolPrompt(ag.Tools)
+	}
 	msgs := make([]provider.Message, 0, len(m.history)+1)
 	msgs = append(msgs, provider.Message{Role: provider.RoleSystem, Content: sys})
 	msgs = append(msgs, m.history...)

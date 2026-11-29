@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sedatbilece/ocak/internal/provider"
+	"github.com/sedatbilece/ocak/internal/tools"
 	"github.com/sedatbilece/ocak/prompts"
 )
 
@@ -15,7 +16,8 @@ import (
 //
 //	OCAK_OLLAMA_MODEL=huihui_ai/qwen3-abliterated:8b go test ./internal/provider/ollama -run Real -v
 //
-// It checks the stage 1 criteria: "merhaba" costs <= 2,000 prompt tokens, the
+// It checks the stage 1 criteria: "merhaba" with the system prompt and all six
+// local tools costs <= 2,000 prompt tokens, the
 // server loads the model with exactly the num_ctx we send, and the second
 // turn's prompt_eval_count covers the whole conversation (the context
 // indicator is exact, not just the newly evaluated tokens).
@@ -34,6 +36,8 @@ func TestRealOllama(t *testing.T) {
 	defer cancel()
 
 	think := false
+	// The full local tool set: the 2,000-token budget covers prompt + tools.
+	specs := tools.Specs(tools.Select([]string{"read", "write", "edit", "bash", "grep", "glob"}, false))
 	msgs := []provider.Message{
 		{Role: provider.RoleSystem, Content: prompts.System("local", "build", `C:\work`)},
 		{Role: provider.RoleUser, Content: "merhaba"},
@@ -41,6 +45,7 @@ func TestRealOllama(t *testing.T) {
 	chat := func() (string, provider.Usage) {
 		ch, err := p.Chat(ctx, provider.ChatRequest{
 			Model: model, Messages: msgs, NumCtx: numCtx, MaxTokens: 256, Think: &think, KeepAlive: "5m",
+			Tools: specs,
 		})
 		if err != nil {
 			t.Fatal(err)

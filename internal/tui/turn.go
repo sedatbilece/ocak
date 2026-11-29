@@ -1,0 +1,293 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/sedatbilece/ocak/internal/agent"
+	"github.com/sedatbilece/ocak/internal/config"
+	"github.com/sedatbilece/ocak/internal/provider"
+	"github.com/sedatbilece/ocak/internal/tools"
+)
+
+// cloudToolOutputLimit is the cloud side's tool output budget (PLAN.md 4.1).
+const cloudToolOutputLimit = 10000
+
+// newAgent builds the agent for one turn from the current side, mode and model.
+func (m *Model) newAgent() *agent.Agent {
+	plan := m.cfg.General.Mode == config.ModePlan
+	names, limit := m.cfg.Local.Tools, m.cfg.Local.ToolOutputLimit
+	if m.cfg.General.Side == config.SideCloud {
+		names, limit = m.cfg.Cloud.Tools, cloudToolOutputLimit
+	}
+	m.env.OutputLimit = limit
+	return &agent.Agent{
+		Provider:  m.prov,
+		Tools:     tools.Select(names, plan),
+		Known:     tools.All(),
+		Env:       m.env,
+		Perm:      m.perm,
+		TextTools: m.useTextTools(),
+		PlanMode:  plan,
+	}
+}
+
+// useTextTools applies local.tool_mode. In auto mode text tool calls are
+// used only when the model is known to lack native tool support.
+func (m *Model) useTextTools() bool {
+	if m.cfg.General.Side != config.SideLocal {
+		return false
+	}
+	switch m.cfg.LocalRequestParams().ToolMode {
+	case config.ToolModeText:
+		return true
+	case config.ToolModeNative:
+		return false
+	}
+	return m.modelInfo.ID != "" && !m.modelInfo.SupportsTools
+}
+
+func (m *Model) submit() (Model, tea.Cmd) {
+	text := strings.TrimSpace(m.ta.Value())
+	if text == "" {
+		return *m, nil
+	}
+	if cmd, ok := parseCommand(text); ok {
+		m.ta.Reset()
+		return m.runCommand(cmd)
+	}
+	if m.streaming {
+		m.addEntry(entryNote, "a reply is still streaming; press Esc to stop it first")
+		return *m, nil
+	}
+	m.ta.Reset()
+	m.addEntry(entryUser, text)
+	m.history = append(m.history, provider.Message{Role: provider.RoleUser, Content: text})
+
+	ag := m.newAgent()
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := ag.Run(ctx, m.buildRequest(ag))
+	m.streamID++
+	m.stream, m.cancel, m.streaming = ch, cancel, true
+	m.pendingText, m.textTools, m.toolRunning = "", ag.TextTools, false
+	if m.provStatus.State == provider.StateUnloaded {
+		m.provStatus.State = provider.StateLoading // the first request loads the model
+	}
+	m.refresh(true)
+	return *m, tea.Batch(waitEvent(m.streamID, ch), m.spin.Tick)
+}
+
+func (m *Model) handleStream(msg streamEventMsg) (Model, tea.Cmd) {
+	if !msg.ok {
+		m.finishStream()
+		return *m, fetchStatus(m.prov) // the model is loaded now; refresh VRAM and context
+	}
+	ev := msg.ev
+	switch ev.Kind {
+	case agent.EventTextDelta:
+		m.appendAssistant(ev.Text)
+		m.pendingText += ev.Text
+	case agent.EventMessage:
+		m.history = append(m.history, *ev.Message)
+		m.pendingText = ""
+	case agent.EventToolStart:
+		m.addEntry(entryTool, "⏺ "+ev.Describe)
+		m.toolRunning = true
+	case agent.EventToolResult:
+		m.showToolResult(ev)
+	case agent.EventPermission:
+		m.ask = ev.Permission
+		m.ta.Blur()
+		m.refresh(true)
+		return *m, nil // the loop waits for the answer; handleAskKey resumes reading
+	case agent.EventUsage:
+		if ev.Usage != nil {
+			m.ctxUsed = ev.Usage.PromptTokens + ev.Usage.CompletionTokens
+			m.tokPerSec = ev.Usage.TokensPerSecond()
+			if ev.Usage.StopReason == "length" {
+				m.addEntry(entryNote, fmt.Sprintf("reply cut off at the output limit (%d tokens, num_predict)",
+					ev.Usage.CompletionTokens))
+			}
+		}
+	case agent.EventError:
+		m.addEntry(entryError, ev.Err.Error())
+	case agent.EventNote:
+		m.addEntry(entryNote, ev.Text)
+	}
+	m.refresh(false)
+	return *m, waitEvent(m.streamID, m.stream)
+}
+
+// showToolResult completes the running tool's line, or adds a line for a
+// call that never started (refused, unknown tool).
+func (m *Model) showToolResult(ev agent.Event) {
+	r := ev.Result
+	kind, mark := entryTool, "⎿ "
+	if r.IsError {
+		kind, mark = entryToolError, "⎿ ✗ "
+	}
+	summary := r.Summary
+	if summary == "" {
+		summary = firstLineOf(r.Output)
+	}
+	n := len(m.entries)
+	if m.toolRunning && n > 0 && m.entries[n-1].kind == entryTool && m.entries[n-1].text == "⏺ "+ev.Describe {
+		m.entries[n-1] = entry{kind, "⏺ " + ev.Describe + "\n  " + mark + summary}
+		m.toolRunning = false
+		m.refresh(true)
+		return
+	}
+	m.toolRunning = false
+	m.addEntry(kind, "⏺ "+ev.Describe+"\n  "+mark+summary)
+}
+
+// finishStream resets stream state after the turn ends or is stopped.
+func (m *Model) finishStream() {
+	if !m.streaming {
+		return
+	}
+	if m.cancel != nil {
+		m.cancel()
+	}
+	m.streaming, m.stream, m.cancel, m.toolRunning = false, nil, nil, false
+	m.refresh(false)
+}
+
+// stopStream cancels a running turn. Partial text is kept in the history and
+// tool calls left without a result get a "cancelled" result, so the next
+// request is still a valid conversation.
+func (m *Model) stopStream(note string) {
+	if !m.streaming {
+		return
+	}
+	m.streamID++ // ignore events still in flight
+	if m.ask != nil {
+		m.ask = nil
+		m.ta.Focus()
+	}
+	if strings.TrimSpace(m.pendingText) != "" {
+		m.history = append(m.history, provider.Message{Role: provider.RoleAssistant, Content: m.pendingText})
+		m.pendingText = ""
+	}
+	m.history = closeOpenToolCalls(m.history, m.textTools)
+	m.finishStream()
+	if note != "" {
+		m.addEntry(entryNote, note)
+	}
+}
+
+// closeOpenToolCalls adds a result for every tool call of the last assistant
+// message that has none.
+func closeOpenToolCalls(h []provider.Message, textTools bool) []provider.Message {
+	last := -1
+	for i := len(h) - 1; i >= 0; i-- {
+		if h[i].Role == provider.RoleAssistant {
+			last = i
+			break
+		}
+	}
+	if last < 0 || len(h[last].ToolCalls) == 0 {
+		return h
+	}
+	answered := len(h) - last - 1
+	for _, c := range h[last].ToolCalls[min(answered, len(h[last].ToolCalls)):] {
+		msg := provider.Message{Role: provider.RoleTool, Content: "Error: cancelled by the user.", ToolCallID: c.ID, ToolName: c.Name}
+		if textTools {
+			msg = provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("[%s result]\nError: cancelled by the user.", c.Name)}
+		}
+		h = append(h, msg)
+	}
+	return h
+}
+
+// appendAssistant adds streamed text to the reply being written, starting a
+// new reply block after tool lines.
+func (m *Model) appendAssistant(s string) {
+	if n := len(m.entries); n > 0 && m.entries[n-1].kind == entryAssistant {
+		m.entries[n-1].text += s
+		return
+	}
+	m.entries = append(m.entries, entry{entryAssistant, s})
+}
+
+// lastIsText reports whether the conversation ends with visible reply text
+// (then no spinner is needed).
+func (m Model) lastIsText() bool {
+	n := len(m.entries)
+	return n > 0 && m.entries[n-1].kind == entryAssistant &&
+		strings.TrimSpace(agent.StripToolMarkup(m.entries[n-1].text)) != ""
+}
+
+// --- permission dialog ------------------------------------------------------
+
+func (m *Model) handleAskKey(k tea.KeyMsg) (Model, tea.Cmd) {
+	var ans agent.Answer
+	switch k.String() {
+	case "y", "Y":
+		ans = agent.AnswerYes
+	case "n", "N":
+		ans = agent.AnswerNo
+	case "a", "A":
+		ans = agent.AnswerAlways
+	case "esc":
+		ans = agent.AnswerStop
+	case "ctrl+c":
+		m.stopStream("")
+		return *m, tea.Quit
+	default:
+		return *m, nil
+	}
+	req := m.ask
+	m.ask = nil
+	m.ta.Focus()
+	req.Reply <- ans // buffered: never blocks
+	if ans == agent.AnswerAlways {
+		m.addEntry(entryNote, req.Tool+" allowed for the rest of this session")
+	}
+	m.refresh(true)
+	return *m, waitEvent(m.streamID, m.stream)
+}
+
+// askPreviewLines limits the diff/command shown in the dialog.
+const askPreviewLines = 14
+
+func (m Model) askView(width int) string {
+	r := m.ask
+	title := lipgloss.NewStyle().Foreground(colWarn).Bold(true).Render("Allow " + r.Tool + "?")
+	body := styleUser.Render(r.Describe)
+	if r.Reason != "" {
+		body += "\n" + styleToolError.Render("⚠ "+r.Reason)
+	}
+	if r.Preview != "" {
+		lines := strings.Split(r.Preview, "\n")
+		if len(lines) > askPreviewLines {
+			more := len(lines) - askPreviewLines
+			lines = append(lines[:askPreviewLines], fmt.Sprintf("… %d more lines", more))
+		}
+		for i, l := range lines {
+			switch {
+			case strings.HasPrefix(l, "+ "):
+				lines[i] = styleDiffAdd.Render(l)
+			case strings.HasPrefix(l, "- "):
+				lines[i] = styleDiffDel.Render(l)
+			default:
+				lines[i] = styleHint.Render(l)
+			}
+		}
+		body += "\n" + strings.Join(lines, "\n")
+	}
+	keys := styleHint.Render("[y] yes   [n] no   [a] always (this session)   [esc] no, and stop")
+	box := styleInputBox.BorderForeground(colWarn).Width(width - 2)
+	return box.Render(title + "\n" + body + "\n" + keys)
+}
+
+func firstLineOf(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}

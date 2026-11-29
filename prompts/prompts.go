@@ -23,6 +23,10 @@ func System(side, mode, workdir string) string {
 	if mode == "plan" {
 		text = localPlan
 	}
-	r := strings.NewReplacer("{{workdir}}", workdir, "{{os}}", runtime.GOOS)
+	shell := "sh"
+	if runtime.GOOS == "windows" {
+		shell = "PowerShell"
+	}
+	r := strings.NewReplacer("{{workdir}}", workdir, "{{os}}", runtime.GOOS, "{{shell}}", shell)
 	return strings.TrimSpace(r.Replace(text))
 }

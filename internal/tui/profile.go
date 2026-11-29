@@ -22,12 +22,14 @@ const (
 	fieldCtx = iota
 	fieldPredict
 	fieldThink
+	fieldToolMode
 	fieldCount
 )
 
 var (
 	ctxPresets     = []int{4096, 8192, 16384, 32768, 65536, 131072}
 	predictPresets = []int{512, 1024, 2048, 4096, 8192}
+	toolModes      = []string{config.ToolModeAuto, config.ToolModeNative, config.ToolModeText}
 )
 
 type profilePanel struct {
@@ -40,11 +42,15 @@ type profilePanel struct {
 	predIdx  int
 	think    bool
 	canThink bool
+	modeIdx  int // index into toolModes
 
 	// Values in use when the panel opened.
 	origCtx, origPred int
 	origThink         bool
+	origMode          int
 }
+
+func (p *profilePanel) toolMode() string { return toolModes[p.modeIdx] }
 
 // optionsWith returns presets up to max (0 = no limit), plus max itself and
 // cur, sorted and without duplicates.
@@ -93,7 +99,12 @@ func newProfilePanel(cfg config.Config, info provider.ModelInfo) *profilePanel {
 	p.ctxIdx = indexOf(p.ctxOpts, ctx)
 	p.predIdx = indexOf(p.predOpts, lp.NumPredict)
 	p.fitPredict()
-	p.origCtx, p.origPred, p.origThink = p.ctx(), p.pred(), p.think
+	for i, mode := range toolModes {
+		if mode == lp.ToolMode {
+			p.modeIdx = i
+		}
+	}
+	p.origCtx, p.origPred, p.origThink, p.origMode = p.ctx(), p.pred(), p.think, p.modeIdx
 	return p
 }
 
@@ -108,7 +119,7 @@ func (p *profilePanel) fitPredict() {
 }
 
 func (p *profilePanel) changed() bool {
-	return p.ctx() != p.origCtx || p.pred() != p.origPred || p.think != p.origThink
+	return p.ctx() != p.origCtx || p.pred() != p.origPred || p.think != p.origThink || p.modeIdx != p.origMode
 }
 
 // change moves the focused field's value left (-1) or right (+1).
@@ -126,6 +137,10 @@ func (p *profilePanel) change(d int) {
 	case fieldThink:
 		if p.canThink {
 			p.think = !p.think
+		}
+	case fieldToolMode:
+		if i := p.modeIdx + d; i >= 0 && i < len(toolModes) {
+			p.modeIdx = i
 		}
 	}
 }
@@ -170,9 +185,10 @@ func (m *Model) handleProfileKey(k tea.KeyMsg) (Model, tea.Cmd) {
 // applyProfile stores the changed values in the model's profile, in memory
 // and in the config file.
 func (m *Model) applyProfile(p *profilePanel) {
+	summary := fmt.Sprintf("%s: ctx %s · output %s · thinking %s · tools %s",
+		p.id, formatCtx(p.ctx()), formatCtx(p.pred()), onOff(p.think), p.toolMode())
 	if !p.changed() {
-		m.addEntry(entryNote, fmt.Sprintf("%s: ctx %s · output %s · thinking %s",
-			p.id, formatCtx(p.ctx()), formatCtx(p.pred()), onOff(p.think)))
+		m.addEntry(entryNote, summary)
 		return
 	}
 	update := func(prof config.ModelProfile) config.ModelProfile {
@@ -186,6 +202,9 @@ func (m *Model) applyProfile(p *profilePanel) {
 			t := p.think
 			prof.Think = &t
 		}
+		if p.modeIdx != p.origMode {
+			prof.ToolMode = p.toolMode()
+		}
 		return prof
 	}
 	if m.cfg.Models == nil {
@@ -193,8 +212,7 @@ func (m *Model) applyProfile(p *profilePanel) {
 	}
 	m.cfg.Models[p.id] = update(m.cfg.Models[p.id])
 
-	msg := fmt.Sprintf("%s: ctx %s · output %s · thinking %s",
-		p.id, formatCtx(p.ctx()), formatCtx(p.pred()), onOff(p.think))
+	msg := summary
 	if err := saveModelProfile(m.opts.ConfigPath, p.id, update); err != nil {
 		m.addEntry(entryError, msg+" — used for this session, but not saved: "+err.Error())
 		return
@@ -225,6 +243,20 @@ func saveModelProfile(path, id string, update func(config.ModelProfile) config.M
 	return config.Save(path, cfg)
 }
 
+// toolModeNote explains the selected tool-call mode for this model.
+func toolModeNote(mode string, supportsTools bool) string {
+	switch mode {
+	case config.ToolModeNative:
+		return "Ollama parses the calls"
+	case config.ToolModeText:
+		return "ocak parses the calls (for models that break native calls)"
+	}
+	if supportsTools {
+		return "native for this model"
+	}
+	return "text for this model (no native tool support)"
+}
+
 func onOff(b bool) string {
 	if b {
 		return "on"
@@ -250,6 +282,7 @@ func (m Model) profileView(width int) string {
 		{"Context", formatCtx(p.ctx()), "num_ctx · more context uses more VRAM"},
 		{"Output limit", formatCtx(p.pred()), "num_predict · max tokens per reply"},
 		{"Thinking", think, thinkNote},
+		{"Tool calls", p.toolMode(), toolModeNote(p.toolMode(), p.info.SupportsTools)},
 	}
 	var lines []string
 	for i, r := range rows {

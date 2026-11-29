@@ -1,0 +1,162 @@
+package tools
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/sedatbilece/ocak/internal/provider"
+)
+
+const (
+	bashDefaultTimeout = 120
+	bashMaxTimeout     = 600
+)
+
+type bashTool struct{}
+
+func (bashTool) Name() string   { return "bash" }
+func (bashTool) ReadOnly() bool { return false }
+
+func (bashTool) Spec() provider.ToolSpec {
+	shell := "sh"
+	if runtime.GOOS == "windows" {
+		shell = "PowerShell"
+	}
+	return provider.ToolSpec{
+		Name:        "bash",
+		Description: "Run a " + shell + " command in the working directory and return its output and exit code. Use for builds, tests and git; not for reading or editing files.",
+		Parameters: schema([]string{"command"}, map[string][2]string{
+			"command": {"string", "Command to run"},
+			"timeout": {"integer", "Seconds, default 120"},
+		}),
+	}
+}
+
+func (bashTool) Describe(args map[string]any) string {
+	return "bash " + firstLine(str(args, "command"))
+}
+
+// Command builds the shell invocation for a command line.
+func shellCommand(ctx context.Context, command string) *exec.Cmd {
+	if runtime.GOOS == "windows" {
+		// UTF-8 output so non-ASCII text survives the pipe; no progress bars.
+		pre := "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; "
+		return exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", pre+command)
+	}
+	return exec.CommandContext(ctx, "sh", "-c", command)
+}
+
+func (bashTool) Run(ctx context.Context, env *Env, args map[string]any) Result {
+	command := strings.TrimSpace(str(args, "command"))
+	if command == "" {
+		return errorf("bash needs a command")
+	}
+	timeout := intArg(args, "timeout", bashDefaultTimeout)
+	if timeout <= 0 || timeout > bashMaxTimeout {
+		timeout = bashDefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
+	defer cancel()
+
+	cmd := shellCommand(ctx, command)
+	cmd.Dir = env.Workdir
+	cmd.Env = filteredEnv(os.Environ())
+	cmd.Stdin = nil
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.Cancel = func() error { return killTree(cmd) }
+	cmd.WaitDelay = 3 * time.Second
+
+	start := time.Now()
+	err := cmd.Run()
+	took := time.Since(start).Round(100 * time.Millisecond)
+	text := strings.TrimRight(strings.ReplaceAll(out.String(), "\r\n", "\n"), "\n")
+
+	code := 0
+	var exitErr *exec.ExitError
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return Result{
+			Output:  env.truncateMiddle(text) + fmt.Sprintf("\n[timed out after %ds; the command was stopped]", timeout),
+			IsError: true, Summary: fmt.Sprintf("timed out after %ds", timeout),
+		}
+	case ctx.Err() != nil:
+		return Result{Output: "[cancelled by the user]", IsError: true, Summary: "cancelled"}
+	case errors.As(err, &exitErr):
+		code = exitErr.ExitCode()
+	case err != nil:
+		return errorf("could not start the command: %v", err)
+	}
+	if text == "" {
+		text = "(no output)"
+	}
+	return Result{
+		Output:  fmt.Sprintf("exit code %d\n%s", code, env.truncateMiddle(text)),
+		Summary: fmt.Sprintf("exit %d · %s", code, took),
+	}
+}
+
+// truncateMiddle keeps the start and the end of long command output, since
+// errors and summaries are usually at the end.
+func (e *Env) truncateMiddle(s string) string {
+	maxChars := e.OutputLimit * 4
+	if len(s) <= maxChars {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	headBudget, tailBudget := maxChars/4, maxChars*3/4
+	var head, tail []string
+	used := 0
+	for _, l := range lines {
+		if used+len(l)+1 > headBudget {
+			break
+		}
+		head = append(head, l)
+		used += len(l) + 1
+	}
+	used = 0
+	for i := len(lines) - 1; i >= len(head); i-- {
+		if used+len(lines[i])+1 > tailBudget {
+			break
+		}
+		tail = append([]string{lines[i]}, tail...)
+		used += len(lines[i]) + 1
+	}
+	cut := len(lines) - len(head) - len(tail)
+	return strings.Join(head, "\n") + fmt.Sprintf("\n[… %d lines cut …]\n", cut) + strings.Join(tail, "\n")
+}
+
+// filteredEnv drops variables that look like secrets (PLAN.md section 10).
+func filteredEnv(env []string) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		name := strings.ToUpper(strings.SplitN(kv, "=", 2)[0])
+		if strings.HasSuffix(name, "_KEY") || strings.HasSuffix(name, "_TOKEN") ||
+			strings.HasSuffix(name, "_SECRET") || strings.HasSuffix(name, "_PASSWORD") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
+// killTree stops the command and its children. On Windows killing only the
+// shell would leave child processes (e.g. go test) running.
+func killTree(cmd *exec.Cmd) error {
+	if cmd.Process == nil {
+		return nil
+	}
+	if runtime.GOOS == "windows" {
+		_ = exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid)).Run()
+		return nil
+	}
+	return cmd.Process.Kill()
+}

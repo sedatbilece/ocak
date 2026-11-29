@@ -27,6 +27,13 @@ const (
 	ModePlan  Mode = "plan"
 )
 
+// Tool modes for local.tool_mode.
+const (
+	ToolModeAuto   = "auto"
+	ToolModeNative = "native"
+	ToolModeText   = "text"
+)
+
 // Permission is the policy for a tool or action.
 type Permission string
 
@@ -67,6 +74,10 @@ type Local struct {
 	CompactAt       float64  `toml:"compact_at"`
 	GPUMonitor      string   `toml:"gpu_monitor"`
 	Tools           []string `toml:"tools"`
+	// ToolMode is how tools reach the model: "native" uses Ollama's tool
+	// calling, "text" describes tools in the prompt and ocak parses the calls,
+	// "auto" is native for models with tool support and text otherwise.
+	ToolMode string `toml:"tool_mode"`
 }
 
 // Cloud holds OpenRouter settings. The API key is never stored here.
@@ -95,6 +106,9 @@ type ModelProfile struct {
 	NumPredict  int      `toml:"num_predict,omitempty"`
 	Temperature *float64 `toml:"temperature,omitempty"`
 	Think       *bool    `toml:"think,omitempty"`
+	// ToolMode overrides local.tool_mode for this model (see docs/KARARLAR.md:
+	// qwen3 8B works best with "text", qwen35-coder only with "native").
+	ToolMode string `toml:"tool_mode,omitempty"`
 }
 
 // Default returns the built-in configuration.
@@ -116,6 +130,9 @@ func Default() Config {
 			CompactAt:       0.75,
 			GPUMonitor:      "nvidia-smi",
 			Tools:           []string{"read", "write", "edit", "bash", "grep", "glob"},
+			// auto = native for models with tool support. Which mode works best
+			// depends on the model; set it per model in [models."<name>"].
+			ToolMode: ToolModeAuto,
 		},
 		Cloud: Cloud{
 			Provider:      "openrouter",
@@ -224,6 +241,14 @@ func (c Config) Validate() error {
 	if c.Local.CompactAt <= 0.1 || c.Local.CompactAt >= 1 {
 		add("local.compact_at must be between 0.1 and 1, got %.2f", c.Local.CompactAt)
 	}
+	if !validToolMode(c.Local.ToolMode) {
+		add("local.tool_mode must be auto, native or text, got %q", c.Local.ToolMode)
+	}
+	for name, p := range c.Models {
+		if p.ToolMode != "" && !validToolMode(p.ToolMode) {
+			add("models.%q.tool_mode must be auto, native or text, got %q", name, p.ToolMode)
+		}
+	}
 	switch c.Local.GPUMonitor {
 	case "nvidia-smi", "nvml", "off":
 	default:
@@ -269,6 +294,11 @@ type LocalParams struct {
 	Think       bool
 	Temperature *float64 // nil: model default
 	KeepAlive   string
+	ToolMode    string // auto | native | text
+}
+
+func validToolMode(m string) bool {
+	return m == ToolModeAuto || m == ToolModeNative || m == ToolModeText
 }
 
 // LocalRequestParams returns the settings to send with every request for the
@@ -279,8 +309,12 @@ func (c Config) LocalRequestParams() LocalParams {
 		NumPredict: c.Local.NumPredict,
 		Think:      c.Local.Think,
 		KeepAlive:  c.Local.KeepAlive,
+		ToolMode:   c.Local.ToolMode,
 	}
 	if p, ok := c.Models[c.Local.Model]; ok {
+		if p.ToolMode != "" {
+			lp.ToolMode = p.ToolMode
+		}
 		if p.NumCtx > 0 {
 			lp.NumCtx = p.NumCtx
 		}

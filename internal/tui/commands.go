@@ -34,8 +34,12 @@ const helpText = `Commands
 Keys
   Enter             send
   Alt+Enter, Ctrl+J new line
-  Esc               stop the current reply
+  Esc               stop the current reply or tool
   PgUp/PgDn         scroll the conversation
 
-Stage 1: the local side talks to Ollama; the cloud side still uses the
-fake provider until stage 6. Tools are not available yet.`
+Tools
+  build mode: read, grep, glob, edit, write, bash   plan mode: read, grep, glob
+  edit, write and bash ask first: [y] yes  [n] no  [a] always (this session)
+  [esc] no, and stop. Policies are in [permissions] in the config.
+
+The cloud side still uses the fake provider until stage 6.`

@@ -482,7 +482,7 @@ language = "tr"
 
 [local]
 host = "http://127.0.0.1:11434"
-model = "huihui_ai/qwen3-abliterated:8b"
+model = "qwen35-coder:latest"
 num_ctx = 16384
 num_predict = 2048
 think = false
@@ -491,6 +491,7 @@ tool_output_limit = 2000
 compact_at = 0.75
 gpu_monitor = "nvidia-smi"   # nvidia-smi | nvml | off
 tools = ["read", "write", "edit", "bash", "grep", "glob"]
+tool_mode = "auto"           # auto: araç desteği varsa native
 
 [cloud]
 provider = "openrouter"
@@ -509,10 +510,12 @@ edit = "ask"
 outside_workdir = "deny"
 bash_deny = ["rm -rf /", "format", "del /s"]
 
+[models."qwen35-coder:latest"]
+num_ctx = 49152
+tool_mode = "native"     # auto | native | text (model başına)
+
 [models."huihui_ai/qwen3-abliterated:8b"]
-num_ctx = 16384
-temperature = 0.6
-think = false
+tool_mode = "text"
 ```
 
 ---

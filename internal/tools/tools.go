@@ -1,0 +1,290 @@
+// Package tools implements the agent's tools (read, write, edit, bash, grep,
+// glob). Descriptions are kept short because on the local side the system
+// prompt plus all tool definitions must fit in 2,000 tokens (PLAN.md L2).
+// Error messages are instructive: they say what to do next (PLAN.md L6).
+package tools
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/sedatbilece/ocak/internal/provider"
+)
+
+// Tool is one capability offered to the model.
+type Tool interface {
+	Name() string
+	Spec() provider.ToolSpec
+	// ReadOnly tools are allowed in plan mode and never need permission
+	// inside the working directory.
+	ReadOnly() bool
+	// Describe returns a one-line summary of a call for the UI and the
+	// permission dialog, e.g. "read internal/tui/model.go (1-200)".
+	Describe(args map[string]any) string
+	Run(ctx context.Context, env *Env, args map[string]any) Result
+}
+
+// Previewer is implemented by tools that can show what a call will change
+// (a diff for edit/write) before permission is asked.
+type Previewer interface {
+	Preview(env *Env, args map[string]any) string
+}
+
+// Result is a tool's output. Error results are sent to the model too, so it
+// can correct itself.
+type Result struct {
+	Output  string
+	IsError bool
+	// Summary is a short line for the UI, e.g. "200 lines" or "exit 1".
+	Summary string
+}
+
+func errorf(format string, a ...any) Result {
+	msg := fmt.Sprintf(format, a...)
+	return Result{Output: "Error: " + msg, IsError: true, Summary: firstLine(msg)}
+}
+
+// Env is the per-session state tools share.
+type Env struct {
+	Workdir string
+	// OutputLimit is the maximum tool output in tokens (estimated as chars/4).
+	OutputLimit int
+
+	mu   sync.Mutex
+	read map[string]bool // files read this session (write requires it for existing files)
+}
+
+// NewEnv returns an environment rooted at workdir.
+func NewEnv(workdir string, outputLimit int) *Env {
+	if outputLimit <= 0 {
+		outputLimit = 2000
+	}
+	return &Env{Workdir: workdir, OutputLimit: outputLimit, read: map[string]bool{}}
+}
+
+func (e *Env) markRead(abs string) {
+	e.mu.Lock()
+	e.read[strings.ToLower(abs)] = true
+	e.mu.Unlock()
+}
+
+func (e *Env) wasRead(abs string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.read[strings.ToLower(abs)]
+}
+
+// Resolve turns a model-supplied path into an absolute, cleaned path.
+// Relative paths are relative to the working directory.
+func (e *Env) Resolve(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		p = "."
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(e.Workdir, p)
+	}
+	return filepath.Clean(p)
+}
+
+// Inside reports whether abs is inside the working directory.
+func (e *Env) Inside(abs string) bool {
+	rel, err := filepath.Rel(e.Workdir, abs)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel))
+}
+
+// Rel returns abs relative to the working directory when inside it, for display.
+func (e *Env) Rel(abs string) string {
+	if e.Inside(abs) {
+		if rel, err := filepath.Rel(e.Workdir, abs); err == nil {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return abs
+}
+
+// PathArg returns the resolved "path" argument of a call, or "" if absent.
+func (e *Env) PathArg(args map[string]any) string {
+	p := str(args, "path")
+	if p == "" {
+		return ""
+	}
+	return e.Resolve(p)
+}
+
+// Truncate cuts output to the token limit on a line boundary and says what
+// was cut and how to get the rest.
+func (e *Env) Truncate(out, hint string) string {
+	maxChars := e.OutputLimit * 4
+	if len(out) <= maxChars {
+		return out
+	}
+	lines := strings.Split(out, "\n")
+	var b strings.Builder
+	n := 0
+	for _, l := range lines {
+		if b.Len()+len(l)+1 > maxChars {
+			break
+		}
+		b.WriteString(l)
+		b.WriteByte('\n')
+		n++
+	}
+	if n == 0 { // one huge line
+		cut := maxChars
+		for cut > 0 && !utf8.RuneStart(out[cut]) {
+			cut--
+		}
+		b.WriteString(out[:cut])
+		b.WriteByte('\n')
+		n = 1
+	}
+	fmt.Fprintf(&b, "[truncated: showing %d of %d lines", n, len(lines))
+	if hint != "" {
+		b.WriteString("; " + hint)
+	}
+	b.WriteString("]")
+	return b.String()
+}
+
+// --- registry ---------------------------------------------------------------
+
+// All returns every implemented tool, keyed by name.
+func All() map[string]Tool {
+	ts := []Tool{readTool{}, writeTool{}, editTool{}, bashTool{}, grepTool{}, globTool{}}
+	m := make(map[string]Tool, len(ts))
+	for _, t := range ts {
+		m[t.Name()] = t
+	}
+	return m
+}
+
+// Select returns the enabled tools in a stable order. Unknown names (tools
+// from later stages such as webfetch) are skipped. readOnly limits the set to
+// tools allowed in plan mode.
+func Select(names []string, readOnly bool) []Tool {
+	all := All()
+	var out []Tool
+	seen := map[string]bool{}
+	for _, n := range names {
+		t, ok := all[n]
+		if !ok || seen[n] || (readOnly && !t.ReadOnly()) {
+			continue
+		}
+		seen[n] = true
+		out = append(out, t)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return order(out[i].Name()) < order(out[j].Name()) })
+	return out
+}
+
+func order(name string) int {
+	for i, n := range []string{"read", "grep", "glob", "edit", "write", "bash"} {
+		if n == name {
+			return i
+		}
+	}
+	return 99
+}
+
+// Specs returns the tool specs to send to the model.
+func Specs(ts []Tool) []provider.ToolSpec {
+	out := make([]provider.ToolSpec, len(ts))
+	for i, t := range ts {
+		out[i] = t.Spec()
+	}
+	return out
+}
+
+// --- argument helpers -------------------------------------------------------
+
+func str(args map[string]any, key string) string {
+	switch v := args[key].(type) {
+	case string:
+		return v
+	case nil:
+		return ""
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+// intArg reads an integer argument; small models sometimes send numbers as strings.
+func intArg(args map[string]any, key string, def int) int {
+	switch v := args[key].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	case string:
+		var n int
+		if _, err := fmt.Sscanf(strings.TrimSpace(v), "%d", &n); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+func boolArg(args map[string]any, key string) bool {
+	switch v := args[key].(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(v, "true")
+	}
+	return false
+}
+
+// schema builds a JSON Schema object. props maps name -> [type, description].
+func schema(required []string, props map[string][2]string) map[string]any {
+	p := map[string]any{}
+	for name, td := range props {
+		p[name] = map[string]any{"type": td[0], "description": td[1]}
+	}
+	return map[string]any{"type": "object", "properties": p, "required": required}
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if len(s) > 100 {
+		s = s[:100] + "…"
+	}
+	return s
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return fmt.Sprintf("1 %s", word)
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}
+
+// isBinary reports whether data looks like a binary file.
+func isBinary(data []byte) bool {
+	n := len(data)
+	if n > 8000 {
+		n = 8000
+	}
+	for _, c := range data[:n] {
+		if c == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}

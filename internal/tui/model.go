@@ -15,8 +15,11 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/sedatbilece/ocak/internal/agent"
 	"github.com/sedatbilece/ocak/internal/config"
+	"github.com/sedatbilece/ocak/internal/permission"
 	"github.com/sedatbilece/ocak/internal/provider"
+	"github.com/sedatbilece/ocak/internal/tools"
 )
 
 // Options configures a new TUI model.
@@ -40,6 +43,8 @@ const (
 	entryAssistant
 	entryNote
 	entryError
+	entryTool      // a tool call and, once finished, its result summary
+	entryToolError // a tool call that failed or was refused
 )
 
 type entry struct {
@@ -74,8 +79,17 @@ type Model struct {
 
 	streaming bool
 	streamID  int
-	stream    <-chan provider.ChatEvent
+	stream    <-chan agent.Event
 	cancel    context.CancelFunc
+	// pendingText is assistant text streamed since the last committed message;
+	// it is saved to history if the turn is stopped.
+	pendingText string
+	textTools   bool // the running turn uses text tool calls (see agent.TextTools)
+	toolRunning bool // a tool started and has not reported its result yet
+
+	env  *tools.Env
+	perm *permission.Checker
+	ask  *agent.PermissionRequest // non-nil while a permission question is open
 
 	provStatus provider.Status
 	modelInfo  provider.ModelInfo // details of the active local model, zero until fetched
@@ -112,6 +126,8 @@ func New(opts Options) Model {
 		ta:   ta,
 		spin: sp,
 		vp:   viewport.New(80, 20),
+		env:  tools.NewEnv(opts.Workdir, opts.Config.Local.ToolOutputLimit),
+		perm: permission.New(opts.Config.Permissions),
 	}
 	m.entries = append(m.entries, entry{entryNote,
 		fmt.Sprintf("ocak %s · provider: %s · type /help for commands", opts.Version, m.prov.Name())})
@@ -138,7 +154,7 @@ type statusMsg struct {
 
 type streamEventMsg struct {
 	id int
-	ev provider.ChatEvent
+	ev agent.Event
 	ok bool
 }
 
@@ -149,7 +165,7 @@ func fetchStatus(p provider.Provider) tea.Cmd {
 	}
 }
 
-func waitEvent(id int, ch <-chan provider.ChatEvent) tea.Cmd {
+func waitEvent(id int, ch <-chan agent.Event) tea.Cmd {
 	return func() tea.Msg {
 		ev, ok := <-ch
 		return streamEventMsg{id: id, ev: ev, ok: ok}
@@ -206,6 +222,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, c
 
 	case tea.KeyMsg:
+		if m.ask != nil {
+			return m.handleAskKey(msg)
+		}
 		if m.profile != nil {
 			return m.handleProfileKey(msg)
 		}
@@ -259,6 +278,8 @@ func (m Model) View() string {
 	}
 	inputArea := input.Width(m.width - 2).Render(m.ta.View())
 	switch {
+	case m.ask != nil:
+		inputArea = m.askView(m.width)
 	case m.profile != nil:
 		inputArea = m.profileView(m.width)
 	case m.picker != nil:
@@ -266,7 +287,7 @@ func (m Model) View() string {
 	case m.confirm != nil:
 		inputArea = m.confirmView(m.width)
 	}
-	if m.profile != nil || m.picker != nil || m.confirm != nil {
+	if m.ask != nil || m.profile != nil || m.picker != nil || m.confirm != nil {
 		// Dialogs can be taller than the input box; shrink the view to fit.
 		extra := lipgloss.Height(inputArea) - (inputLines + inputChrome)
 		if extra > 0 && m.vp.Height-extra >= 1 {
@@ -284,95 +305,6 @@ func (m Model) View() string {
 }
 
 // --- behaviour --------------------------------------------------------------
-
-func (m *Model) submit() (Model, tea.Cmd) {
-	text := strings.TrimSpace(m.ta.Value())
-	if text == "" {
-		return *m, nil
-	}
-	if cmd, ok := parseCommand(text); ok {
-		m.ta.Reset()
-		return m.runCommand(cmd)
-	}
-	if m.streaming {
-		m.addEntry(entryNote, "a reply is still streaming; press Esc to stop it first")
-		return *m, nil
-	}
-	m.ta.Reset()
-	m.addEntry(entryUser, text)
-	m.history = append(m.history, provider.Message{Role: provider.RoleUser, Content: text})
-	m.addEntry(entryAssistant, "")
-
-	ctx, cancel := context.WithCancel(context.Background())
-	ch, err := m.prov.Chat(ctx, m.buildRequest())
-	if err != nil {
-		cancel()
-		m.entries = m.entries[:len(m.entries)-1]
-		m.addEntry(entryError, err.Error())
-		return *m, nil
-	}
-	m.streamID++
-	m.stream, m.cancel, m.streaming = ch, cancel, true
-	if m.provStatus.State == provider.StateUnloaded {
-		m.provStatus.State = provider.StateLoading // the first request loads the model
-	}
-	m.refresh(true)
-	return *m, tea.Batch(waitEvent(m.streamID, ch), m.spin.Tick)
-}
-
-func (m *Model) handleStream(msg streamEventMsg) (Model, tea.Cmd) {
-	if !msg.ok {
-		m.finishStream()
-		return *m, fetchStatus(m.prov) // the model is loaded now; refresh VRAM and context
-	}
-	ev := msg.ev
-	switch ev.Kind {
-	case provider.EventTextDelta:
-		m.appendAssistant(ev.Text)
-	case provider.EventUsage:
-		if ev.Usage != nil {
-			m.ctxUsed = ev.Usage.PromptTokens + ev.Usage.CompletionTokens
-			m.tokPerSec = ev.Usage.TokensPerSecond()
-			if ev.Usage.StopReason == "length" {
-				m.addEntry(entryNote, fmt.Sprintf("reply cut off at the output limit (%d tokens, num_predict)",
-					ev.Usage.CompletionTokens))
-			}
-		}
-	case provider.EventError:
-		m.addEntry(entryError, ev.Err.Error())
-	case provider.EventDone:
-		// The channel closes right after; finishStream runs then.
-	}
-	m.refresh(false)
-	return *m, waitEvent(m.streamID, m.stream)
-}
-
-// finishStream records the assistant reply in history and resets stream state.
-func (m *Model) finishStream() {
-	if !m.streaming {
-		return
-	}
-	if last := m.lastAssistant(); last != nil {
-		m.history = append(m.history, provider.Message{Role: provider.RoleAssistant, Content: last.text})
-	}
-	if m.cancel != nil {
-		m.cancel()
-	}
-	m.streaming, m.stream, m.cancel = false, nil, nil
-	m.refresh(false)
-}
-
-// stopStream cancels an in-flight reply, keeping the partial text.
-func (m *Model) stopStream(note string) {
-	if !m.streaming {
-		return
-	}
-	m.streamID++ // ignore events still in flight
-	m.finishStream()
-	if note != "" {
-		m.addEntry(entryNote, note)
-	}
-}
 
 func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 	switch c.Name {
@@ -421,21 +353,6 @@ func (m *Model) addEntry(k entryKind, text string) {
 	m.refresh(true)
 }
 
-func (m *Model) lastAssistant() *entry {
-	for i := len(m.entries) - 1; i >= 0; i-- {
-		if m.entries[i].kind == entryAssistant {
-			return &m.entries[i]
-		}
-	}
-	return nil
-}
-
-func (m *Model) appendAssistant(s string) {
-	if e := m.lastAssistant(); e != nil {
-		e.text += s
-	}
-}
-
 func (m *Model) layout() {
 	w := m.width
 	if w < 20 {
@@ -468,20 +385,27 @@ func (m Model) renderEntries() string {
 		w = 10
 	}
 	var b strings.Builder
-	for i, e := range m.entries {
-		if i > 0 {
+	first := true
+	for _, e := range m.entries {
+		if e.kind == entryAssistant {
+			e.text = agent.StripToolMarkup(e.text) // text-mode tool calls are shown as tool lines
+			if strings.TrimSpace(e.text) == "" {
+				continue // placeholder, or a reply that only called tools
+			}
+		}
+		if !first {
 			b.WriteString("\n")
 		}
+		first = false
 		switch e.kind {
 		case entryUser:
 			b.WriteString(styleUserPrefix.Render("› ") + styleUser.Width(w-2).Render(e.text))
 		case entryAssistant:
-			text := e.text
-			if text == "" && m.streaming && i == len(m.entries)-1 {
-				b.WriteString(m.spin.View() + styleNote.Render(" thinking…"))
-				break
-			}
-			b.WriteString(styleAssistant.Width(w).Render(text))
+			b.WriteString(styleAssistant.Width(w).Render(strings.TrimSpace(e.text)))
+		case entryTool:
+			b.WriteString(styleTool.Width(w).Render(e.text))
+		case entryToolError:
+			b.WriteString(styleToolError.Width(w).Render(e.text))
 		case entryNote:
 			b.WriteString(styleNote.Width(w).Render(e.text))
 		case entryError:
@@ -489,12 +413,22 @@ func (m Model) renderEntries() string {
 		}
 		b.WriteString("\n")
 	}
+	if m.streaming && m.ask == nil && !m.lastIsText() {
+		label := " thinking…"
+		if n := len(m.entries); n > 0 && m.entries[n-1].kind == entryTool && m.toolRunning {
+			label = " running…"
+		}
+		if !first {
+			b.WriteString("\n")
+		}
+		b.WriteString(m.spin.View() + styleNote.Render(label) + "\n")
+	}
 	return b.String()
 }
 
 func (m Model) headerView() string {
 	left := styleHeaderName.Render("ocak") + styleHeader.Render(" "+m.opts.Version+" · "+shortPath(m.opts.Workdir))
-	right := styleHeader.Render("stage 1 · " + m.prov.Name() + " provider")
+	right := styleHeader.Render("stage 2 · " + m.prov.Name() + " provider")
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
 		return lipgloss.NewStyle().MaxWidth(m.width).Render(left)

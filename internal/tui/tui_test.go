@@ -129,13 +129,27 @@ func TestEscStopsStream(t *testing.T) {
 	m = typeText(m, "hi")
 	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = next.(Model)
+	// Receive the first streamed word, then stop.
+	next, _ = m.Update(waitEvent(m.streamID, m.stream)())
+	m = next.(Model)
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = next.(Model)
 	if m.streaming {
 		t.Fatal("still streaming after esc")
 	}
-	if len(m.history) != 2 {
+	if len(m.history) != 2 || m.history[1].Role != provider.RoleAssistant || m.history[1].Content == "" {
 		t.Fatalf("partial reply not kept in history: %+v", m.history)
+	}
+}
+
+func TestEscBeforeAnyTextStoresNoEmptyReply(t *testing.T) {
+	m := newTestModel()
+	m.prov = &fake.Provider{Delay: 200 * time.Millisecond, ContextLength: 16384}
+	m = typeText(m, "hi")
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = press(next.(Model), tea.KeyMsg{Type: tea.KeyEsc})
+	if m.streaming || len(m.history) != 1 {
+		t.Fatalf("streaming=%v history=%+v", m.streaming, m.history)
 	}
 }
 

@@ -138,3 +138,19 @@ func TestLocalRequestParamsProfileOverrides(t *testing.T) {
 		t.Errorf("ContextLimit = %d", c.ContextLimit())
 	}
 }
+
+func TestToolModePerModel(t *testing.T) {
+	c := Default()
+	c.Local.Model = "qwen3:8b"
+	if got := c.LocalRequestParams().ToolMode; got != ToolModeAuto {
+		t.Fatalf("default tool mode = %q", got)
+	}
+	c.Models["qwen3:8b"] = ModelProfile{ToolMode: ToolModeText}
+	if got := c.LocalRequestParams().ToolMode; got != ToolModeText {
+		t.Errorf("profile tool mode = %q", got)
+	}
+	c.Models["bad"] = ModelProfile{ToolMode: "xml"}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), `models."bad".tool_mode`) {
+		t.Errorf("validate = %v", err)
+	}
+}
