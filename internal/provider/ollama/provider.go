@@ -24,8 +24,21 @@ func New(host, model string) *Provider {
 	return &Provider{c: NewClient(host), model: model, details: map[string]provider.ModelInfo{}}
 }
 
-// Client exposes the underlying API client (version checks, tests).
-func (p *Provider) Client() *Client { return p.c }
+// Client returns the current API client (version checks, tests).
+func (p *Provider) Client() *Client {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.c
+}
+
+// SetHost points the provider at another server. Cached model details are
+// dropped, since the new server may have other models.
+func (p *Provider) SetHost(host string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.c = NewClient(host)
+	p.details = map[string]provider.ModelInfo{}
+}
 
 func (p *Provider) Name() string { return "ollama" }
 
@@ -45,7 +58,7 @@ func (p *Provider) activeModel() string {
 // ListModels returns installed models (from /api/tags). Architecture and
 // capabilities are not filled; call ModelDetails for those.
 func (p *Provider) ListModels(ctx context.Context) ([]provider.ModelInfo, error) {
-	tags, err := p.c.Tags(ctx)
+	tags, err := p.Client().Tags(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -81,12 +94,12 @@ func (p *Provider) ModelDetails(ctx context.Context, id string) (provider.ModelI
 	}
 	p.mu.Unlock()
 
-	show, err := p.c.Show(ctx, id)
+	show, err := p.Client().Show(ctx, id)
 	if err != nil {
 		return provider.ModelInfo{}, err
 	}
 	mi := infoFromShow(id, show)
-	if tags, err := p.c.Tags(ctx); err == nil {
+	if tags, err := p.Client().Tags(ctx); err == nil {
 		for _, t := range tags {
 			if sameModel(t.Name, id) {
 				mi.SizeBytes = t.Size
@@ -181,7 +194,7 @@ func sameModel(a, b string) bool {
 func (p *Provider) Status(ctx context.Context) (provider.Status, error) {
 	model := p.activeModel()
 	st := provider.Status{Model: model, State: provider.StateUnknown}
-	loaded, err := p.c.PS(ctx)
+	loaded, err := p.Client().PS(ctx)
 	if err != nil {
 		return st, err
 	}
@@ -243,7 +256,7 @@ func (p *Provider) Chat(ctx context.Context, req provider.ChatRequest) (<-chan p
 			}
 		}
 		calls := 0
-		err := p.c.ChatStream(ctx, wire, func(ch chatChunk) error {
+		err := p.Client().ChatStream(ctx, wire, func(ch chatChunk) error {
 			if ch.Message.Thinking != "" {
 				if err := send(provider.ChatEvent{Kind: provider.EventThinkingDelta, Text: ch.Message.Thinking}); err != nil {
 					return err

@@ -3,7 +3,8 @@
 Terminal üzerinde çalışan, yerel (Ollama) ve bulut (OpenRouter) modellerle kullanılan bir kodlama ajanı.
 Go ile yazılır, tek `.exe` olarak dağıtılır.
 
-> Durum: **Aşama 4 (GPU + durum)**. Durum çubuğunda canlı GPU/VRAM/sıcaklık, modelin GPU payı ve CPU'ya taşma uyarısı; `/model` panelinde tahmini VRAM.
+> Durum: **Aşama 5 (`/settings`)**. Tüm ayarlar `/settings` ekranından ya da `/set anahtar değer` ile değiştirilir ve config'e kaydedilir.
+> Aşama 4: Durum çubuğunda canlı GPU/VRAM/sıcaklık, modelin GPU payı ve CPU'ya taşma uyarısı; `/model` panelinde tahmini VRAM.
 > Aşama 3: Uzun oturumlarda eski araç çıktıları kısaltılır, eski turlar özetlenir; `/tokens` son isteğin token dökümünü gösterir.
 > Local taraf Ollama'ya native API ile bağlanıyor ve ajan
 > `read`, `grep`, `glob`, `edit`, `write`, `bash` araçlarını kullanıyor. `edit`, `write` ve `bash` önce
@@ -14,7 +15,7 @@ Go ile yazılır, tek `.exe` olarak dağıtılır.
 Go 1.27+ gerekir (`go.mod` ile aynı).
 
 ```powershell
-go build -ldflags "-X main.version=0.0.5-stage4" -o bin\ocak.exe .\cmd\ocak
+go build -ldflags "-X main.version=0.0.6-stage5" -o bin\ocak.exe .\cmd\ocak
 .\bin\ocak.exe                # arayüzü açar
 .\bin\ocak.exe -init-config   # %APPDATA%\ocak\config.toml dosyasını varsayılanlarla oluşturur
 .\bin\ocak.exe -version

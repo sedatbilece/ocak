@@ -28,6 +28,9 @@ const helpText = `Commands
   /model, /models   pick the local model from a list (saved to config)
   /model <name>     select a local model by name
   /tokens           what the last request was made of, item by item
+  /settings         edit all settings in tabs (saved to config)
+  /set [key value]  list settings, or change one: /set local.num_ctx 24K
+  /get <key>        show one setting and what it does
   /mode build|plan  switch agent mode (Tab)
   /side local|cloud switch side (Shift+Tab)
   /quit             exit (Ctrl+C)

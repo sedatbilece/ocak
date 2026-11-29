@@ -115,9 +115,10 @@ type Model struct {
 	spillWarned map[string]bool
 	spillWaits  map[string]int
 
-	confirm *sideConfirm  // non-nil while the local→cloud dialog is open
-	picker  *modelPicker  // non-nil while the model picker is open
-	profile *profilePanel // non-nil while the model settings panel is open
+	confirm  *sideConfirm    // non-nil while the local→cloud dialog is open
+	picker   *modelPicker    // non-nil while the model picker is open
+	profile  *profilePanel   // non-nil while the model settings panel is open
+	settings *settingsScreen // non-nil while /settings is open
 	// pendingProfile is the model whose settings panel opens once its details arrive.
 	pendingProfile string
 }
@@ -225,6 +226,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case gpuMsg:
 		return m.handleGPU(msg)
 
+	case hostCheckMsg:
+		return m.handleHostCheck(msg)
+
 	case modelsMsg:
 		return m.handleModels(msg)
 
@@ -249,6 +253,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, c
 
 	case tea.KeyMsg:
+		if m.settings != nil {
+			return m.handleSettingsKey(msg)
+		}
 		if m.ask != nil {
 			return m.handleAskKey(msg)
 		}
@@ -298,6 +305,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) View() string {
 	if !m.ready {
 		return "starting ocak…"
+	}
+	if m.settings != nil {
+		// The settings screen takes the conversation and input area.
+		return lipgloss.JoinVertical(lipgloss.Left,
+			m.headerView(),
+			m.settingsView(m.width, m.vp.Height+inputLines+inputChrome),
+			m.hintView(),
+			renderStatus(m.statusInfo(), m.width),
+		)
 	}
 	input := styleInputBox
 	if !m.streaming {
@@ -361,6 +377,12 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 		return m.runModelCommand(c.Args)
 	case "tokens":
 		m.addEntry(entryNote, m.tokensReport())
+	case "set":
+		return m.runSetCommand(c.Args)
+	case "get":
+		return m.runGetCommand(c.Args)
+	case "settings":
+		return m.openSettings()
 	default:
 		m.addEntry(entryError, fmt.Sprintf("unknown command /%s — type /help", c.Name))
 	}
@@ -469,7 +491,12 @@ func (m Model) headerView() string {
 
 func (m Model) hintView() string {
 	h := "enter send · alt+enter newline · tab mode · shift+tab side · /help"
-	if m.streaming {
+	if s := m.settings; s != nil {
+		h = "tab next tab · ↑/↓ field · ←/→ change · enter edit · ctrl+s save · esc close"
+		if s.editing {
+			h = "enter accept · esc cancel"
+		}
+	} else if m.streaming {
 		h = "esc stop · ctrl+c quit"
 	}
 	return styleHint.MaxWidth(m.width).Render(" " + h)
