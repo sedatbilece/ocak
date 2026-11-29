@@ -249,3 +249,12 @@ func TestSlashCommands(t *testing.T) {
 		t.Error("history not cleared")
 	}
 }
+
+func TestFormatCtx(t *testing.T) {
+	cases := map[int]string{16384: "16K", 40960: "40K", 512: "512", 16000: "16K", 12000: "12K"}
+	for in, want := range cases {
+		if got := formatCtx(in); got != want {
+			t.Errorf("formatCtx(%d) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -66,49 +65,42 @@ func (m *Model) handleModels(msg modelsMsg) (Model, tea.Cmd) {
 		m.addEntry(entryError, "list models: "+msg.err.Error())
 		return *m, nil
 	}
+	if len(msg.models) == 0 {
+		m.addEntry(entryError, "no local models installed — run `ollama pull <model>` first")
+		return *m, nil
+	}
 	if msg.auto {
-		if len(msg.models) == 0 {
-			m.addEntry(entryError, "no local models installed — run `ollama pull <model>` first")
-			return *m, nil
-		}
 		id := msg.models[0].ID
-		m.addEntry(entryNote, fmt.Sprintf("local.model is not set; using %s. Use /models and /model <name> to choose.", id))
+		m.addEntry(entryNote, fmt.Sprintf("local.model is not set; using %s. Use /model to choose another.", id))
 		return *m, m.selectModel(id, false)
 	}
-	m.addEntry(entryNote, m.formatModelList(msg.models))
+	if m.streaming || m.confirm != nil {
+		return *m, nil // something else took over the input meanwhile
+	}
+	m.openPicker(msg.models)
 	return *m, nil
-}
-
-func (m Model) formatModelList(ms []provider.ModelInfo) string {
-	if len(ms) == 0 {
-		return "no models installed — run `ollama pull <model>`"
-	}
-	var b strings.Builder
-	b.WriteString("Installed models (/model <name> to select)\n")
-	for _, mi := range ms {
-		mark := "  "
-		if mi.ID == m.cfg.Local.Model {
-			mark = "● "
-		}
-		fmt.Fprintf(&b, "%s%-40s %8s  %s\n", mark, mi.ID, formatBytes(mi.SizeBytes), mi.Quantization)
-	}
-	return strings.TrimRight(b.String(), "\n")
 }
 
 func (m *Model) handleDetails(msg detailsMsg) (Model, tea.Cmd) {
 	if msg.id != m.cfg.Local.Model {
 		return *m, nil // the model changed while the request was in flight
 	}
+	openPanel := m.pendingProfile == msg.id
+	m.pendingProfile = ""
 	if msg.err != nil {
 		m.modelInfo = provider.ModelInfo{}
 		m.addEntry(entryError, fmt.Sprintf("model %s: %v — use /models to see installed models", msg.id, msg.err))
 		return *m, nil
 	}
 	m.modelInfo = msg.info
+	if openPanel && !m.streaming && m.confirm == nil && m.picker == nil {
+		m.openProfile(msg.info) // the panel shows the capped context itself
+		return *m, nil
+	}
 	want := m.cfg.LocalRequestParams().NumCtx
 	if max := msg.info.ContextLength; max > 0 && want > max {
 		m.addEntry(entryNote, fmt.Sprintf("num_ctx %s is above %s's maximum; using %s.",
-			formatTokens(want), msg.id, formatTokens(max)))
+			formatCtx(want), msg.id, formatCtx(max)))
 	}
 	return *m, nil
 }
@@ -147,23 +139,19 @@ func saveLocalModel(path, id string) error {
 	return config.Save(path, cfg)
 }
 
-// runModelCommand handles "/model" and "/model <name>".
+// runModelCommand handles "/model" and "/models" (open the picker) and
+// "/model <name>" (select directly).
 func (m *Model) runModelCommand(args []string) (Model, tea.Cmd) {
 	if _, ok := m.prov.(modelSetter); !ok || m.cfg.General.Side != config.SideLocal {
 		m.addEntry(entryError, "/model works on the local side with Ollama for now")
 		return *m, nil
 	}
-	if len(args) == 0 {
-		cur := m.cfg.Local.Model
-		if cur == "" {
-			cur = "none"
-		}
-		m.addEntry(entryNote, "model: "+cur+" — /models lists installed models")
-		return *m, nil
-	}
 	if m.streaming {
 		m.addEntry(entryNote, "a reply is still streaming; press Esc to stop it first")
 		return *m, nil
+	}
+	if len(args) == 0 {
+		return *m, listModels(m.prov, false) // opens the picker
 	}
 	return *m, m.selectModel(args[0], true)
 }

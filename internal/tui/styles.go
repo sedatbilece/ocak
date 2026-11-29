@@ -32,6 +32,7 @@ var (
 	styleStatus         = lipgloss.NewStyle().Background(colBarBack).Foreground(colText)
 	styleStatusMuted    = lipgloss.NewStyle().Background(colBarBack).Foreground(colMuted)
 	styleHint           = lipgloss.NewStyle().Foreground(colMuted)
+	stylePickerCursor   = lipgloss.NewStyle().Foreground(colAccent).Bold(true)
 )
 
 func sideStyle(local bool) lipgloss.Style {

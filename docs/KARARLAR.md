@@ -16,3 +16,5 @@
 | 29.11.2026 | `think` gönderimi | `think` yalnızca `thinking` yeteneği olan modellere gönderilir (Ollama diğerlerinde `think: true`'yu hata ile reddeder). |
 | 29.11.2026 | Cloud tarafı (Aşama 1–5) | OpenRouter Aşama 6'da gelene kadar cloud tarafı sahte sağlayıcıyı kullanır; geçiş diyaloğu yine çalışır. |
 | 29.11.2026 | Bağlam ölçümü doğrulandı | Ollama 0.20.6'da `prompt_eval_count` önbellekteki öneki de sayıyor (2. turda 146 ≥ 114+12). Gösterge = `prompt_eval_count + eval_count` birebir doğru. "merhaba" = 114 token. |
+| 29.11.2026 | Model seçici | `/model` ve `/models` aynı listeyi açar (↑/↓, yazarak filtre, Enter, Esc). `/model <ad>` doğrudan seçer. |
+| 29.11.2026 | Model ayar paneli | Listeden model seçilince (aynı model dahil) ikinci adımda bağlam, çıktı sınırı ve thinking seçilir. Başlangıç değerleri o an kullanılan değerlerdir; Enter ile değişiklik yoksa hiçbir şey yazılmaz, değişen alanlar yalnızca `[models."<ad>"]` profiline yazılır. Bağlam seçenekleri modelin azamisini aşamaz, çıktı sınırı her zaman bağlamdan küçüktür. Tam profil düzenleme Aşama 5 `/settings`, `num_ctx` başına VRAM tahmini Aşama 4. |

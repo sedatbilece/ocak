@@ -25,8 +25,8 @@ func parseCommand(input string) (cmd command, ok bool) {
 const helpText = `Commands
   /help             show this help
   /clear            clear the conversation
-  /models           list installed local models
-  /model <name>     select the local model (saved to config)
+  /model, /models   pick the local model from a list (saved to config)
+  /model <name>     select a local model by name
   /mode build|plan  switch agent mode (Tab)
   /side local|cloud switch side (Shift+Tab)
   /quit             exit (Ctrl+C)

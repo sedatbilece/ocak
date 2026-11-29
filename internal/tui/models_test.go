@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -156,16 +157,94 @@ func TestModelCommandSelectsAndSaves(t *testing.T) {
 	}
 }
 
-func TestModelsCommandListsInstalled(t *testing.T) {
+func openPickerWith(t *testing.T, cmdText string, path string) (Model, *localProv) {
+	t.Helper()
 	cfg := config.Default()
 	cfg.Local.Model = "big:8b"
-	m, _ := newLocalModel(t, cfg, "")
-	m = typeText(m, "/models")
+	if path != "" {
+		if err := config.Save(path, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, p := newLocalModel(t, cfg, path)
+	m = typeText(m, cmdText)
 	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = runAll(t, next.(Model), cmd)
-	out := m.renderEntries()
-	if !strings.Contains(out, "small:4b") || !strings.Contains(out, "● big:8b") {
-		t.Errorf("list:\n%s", out)
+	if m.picker == nil {
+		t.Fatalf("%s did not open the picker", cmdText)
+	}
+	return m, p
+}
+
+func TestModelAndModelsOpenPickerOnCurrentModel(t *testing.T) {
+	for _, c := range []string{"/model", "/models"} {
+		m, _ := openPickerWith(t, c, "")
+		if mi, _ := m.picker.selected(); mi.ID != "big:8b" {
+			t.Errorf("%s: cursor on %q, want current model", c, mi.ID)
+		}
+		v := m.View()
+		if !strings.Contains(v, "Select local model") || !strings.Contains(v, "small:4b") {
+			t.Errorf("%s: picker not rendered:\n%s", c, v)
+		}
+	}
+}
+
+func TestPickerKeyboardSelectsAndSaves(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	m, p := openPickerWith(t, "/model", path)
+
+	m = press(m, tea.KeyMsg{Type: tea.KeyDown}) // wraps from the last row to the first
+	if mi, _ := m.picker.selected(); mi.ID != "small:4b" {
+		t.Fatalf("after down: %q", mi.ID)
+	}
+	m = press(m, runes("x")) // keys go to the picker, not the input
+	if m.ta.Value() != "" {
+		t.Fatal("picker leaked keys to the input")
+	}
+	m = press(m, tea.KeyMsg{Type: tea.KeyBackspace})
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = runAll(t, next.(Model), cmd)
+	if m.picker != nil {
+		t.Fatal("picker still open after enter")
+	}
+	if m.cfg.Local.Model != "small:4b" || p.model != "small:4b" || m.modelInfo.ContextLength != 8192 {
+		t.Fatalf("model=%q prov=%q info=%+v", m.cfg.Local.Model, p.model, m.modelInfo)
+	}
+	saved, _, _ := config.Load(path)
+	if saved.Local.Model != "small:4b" {
+		t.Errorf("saved model = %q", saved.Local.Model)
+	}
+}
+
+func TestPickerFilterAndEsc(t *testing.T) {
+	m, _ := openPickerWith(t, "/models", "")
+	m = press(m, runes("sma"))
+	if vis := m.picker.visible(); len(vis) != 1 || vis[0].ID != "small:4b" {
+		t.Fatalf("filtered = %+v", vis)
+	}
+	m = press(m, runes("zzz"))
+	if _, ok := m.picker.selected(); ok {
+		t.Fatal("selection with no matches")
+	}
+	m = press(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.picker != nil || m.cfg.Local.Model != "big:8b" {
+		t.Fatalf("esc: picker=%v model=%q", m.picker, m.cfg.Local.Model)
+	}
+}
+
+func TestPickerScrollsLongLists(t *testing.T) {
+	var ms []provider.ModelInfo
+	for i := 0; i < 20; i++ {
+		ms = append(ms, provider.ModelInfo{ID: fmt.Sprintf("m%02d", i)})
+	}
+	p := newModelPicker(ms, "m15")
+	if p.cursor != 15 || p.offset > 15 || p.offset+pickerRows <= 15 {
+		t.Fatalf("cursor=%d offset=%d", p.cursor, p.offset)
+	}
+	p.move(-15)
+	if p.cursor != 0 || p.offset != 0 {
+		t.Fatalf("after moving to top: cursor=%d offset=%d", p.cursor, p.offset)
 	}
 }
 

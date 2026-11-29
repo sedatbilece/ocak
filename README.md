@@ -24,8 +24,10 @@ Gerçek Ollama ile entegrasyon testi (sunucu açık olmalı):
 $env:OCAK_OLLAMA_MODEL = "huihui_ai/qwen3-abliterated:8b"; go test ./internal/provider/ollama -run Real -v
 ```
 
-`local.model` boşsa kurulu ilk model seçilir. `/models` kurulu modelleri listeler,
-`/model <ad>` modeli değiştirir ve config'e kaydeder.
+`local.model` boşsa kurulu ilk model seçilir. `/model` (veya `/models`) kurulu modelleri bir listede açar:
+↑/↓ ile gezilir, yazarak filtrelenir, Enter ile seçilir. Seçimden sonra o modelin ayar paneli açılır
+(bağlam / çıktı sınırı / thinking). Değiştirilen değerler `[models."<ad>"]` profiline kaydedilir;
+hiçbir şey değiştirmeden Enter mevcut ayarları korur. `/model <ad>` listeyi açmadan seçer.
 
 Kısayollar: `Enter` gönder, `Alt+Enter` yeni satır, `Esc` cevabı durdur, `Tab` build/plan,
 `Shift+Tab` local/cloud, `/help` komut listesi.

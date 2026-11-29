@@ -82,7 +82,11 @@ type Model struct {
 	ctxUsed    int
 	tokPerSec  float64
 
-	confirm *sideConfirm // non-nil while the local→cloud dialog is open
+	confirm *sideConfirm  // non-nil while the local→cloud dialog is open
+	picker  *modelPicker  // non-nil while the model picker is open
+	profile *profilePanel // non-nil while the model settings panel is open
+	// pendingProfile is the model whose settings panel opens once its details arrive.
+	pendingProfile string
 }
 
 // New builds the root model.
@@ -202,6 +206,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, c
 
 	case tea.KeyMsg:
+		if m.profile != nil {
+			return m.handleProfileKey(msg)
+		}
+		if m.picker != nil {
+			return m.handlePickerKey(msg)
+		}
 		if m.confirm != nil {
 			return m.handleConfirmKey(msg)
 		}
@@ -248,9 +258,16 @@ func (m Model) View() string {
 		input = styleInputBoxActive
 	}
 	inputArea := input.Width(m.width - 2).Render(m.ta.View())
-	if m.confirm != nil {
+	switch {
+	case m.profile != nil:
+		inputArea = m.profileView(m.width)
+	case m.picker != nil:
+		inputArea = m.pickerView(m.width)
+	case m.confirm != nil:
 		inputArea = m.confirmView(m.width)
-		// The dialog can be taller than the input box; shrink the view to fit.
+	}
+	if m.profile != nil || m.picker != nil || m.confirm != nil {
+		// Dialogs can be taller than the input box; shrink the view to fit.
 		extra := lipgloss.Height(inputArea) - (inputLines + inputChrome)
 		if extra > 0 && m.vp.Height-extra >= 1 {
 			m.vp.Height -= extra
@@ -381,9 +398,7 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 		} else {
 			m.addEntry(entryError, "usage: /mode build|plan")
 		}
-	case "models":
-		return *m, listModels(m.prov, false)
-	case "model":
+	case "model", "models":
 		return m.runModelCommand(c.Args)
 	default:
 		m.addEntry(entryError, fmt.Sprintf("unknown command /%s — type /help", c.Name))

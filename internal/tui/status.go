@@ -61,7 +61,7 @@ func contextText(used, max int) string {
 		return formatTokens(used) + "/?"
 	}
 	pct := int(float64(used) / float64(max) * 100)
-	return fmt.Sprintf("%s/%s %d%%", formatTokens(used), formatTokens(max), pct)
+	return fmt.Sprintf("%s/%s %d%%", formatTokens(used), formatCtx(max), pct)
 }
 
 // renderStatus draws the one-line status bar at the given width.
@@ -123,4 +123,13 @@ func stateColor(st provider.ModelState) lipgloss.AdaptiveColor {
 	default:
 		return colMuted
 	}
+}
+
+// formatCtx renders context sizes, which are usually multiples of 1024:
+// 16384 as "16K", 40960 as "40K". Other values fall back to formatTokens.
+func formatCtx(n int) string {
+	if n >= 1024 && n%1024 == 0 {
+		return fmt.Sprintf("%dK", n/1024)
+	}
+	return formatTokens(n)
 }
