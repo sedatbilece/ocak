@@ -23,28 +23,32 @@ type sideConfirm struct {
 
 // requestSide switches to target, asking for confirmation when that would send
 // local history to the cloud.
-func (m *Model) requestSide(target config.Side) {
+func (m *Model) requestSide(target config.Side) tea.Cmd {
 	if target == m.cfg.General.Side {
 		m.addEntry(entryNote, "already on "+string(target))
-		return
+		return nil
 	}
 	if target == config.SideCloud && len(m.history) > 0 {
 		m.stopStream("stopped")
 		m.confirm = &sideConfirm{messages: len(m.history), tokens: estimateTokens(m.history)}
 		m.ta.Blur()
-		return
+		return nil
 	}
-	m.applySide(target, "")
+	return m.applySide(target, "")
 }
 
 // applySide performs the switch and leaves a divider in the conversation.
-func (m *Model) applySide(target config.Side, detail string) {
+func (m *Model) applySide(target config.Side, detail string) tea.Cmd {
+	m.stopStream("stopped")
 	m.cfg.General.Side = target
+	m.prov = m.opts.providerFor(target)
+	m.provStatus = provider.Status{}
 	line := fmt.Sprintf("── switched to %s ──", sideLabel(target))
 	if detail != "" {
 		line += "\n" + detail
 	}
 	m.addEntry(entryNote, line)
+	return m.startupCmds()
 }
 
 // handleConfirmKey processes a key while the switch dialog is open.
@@ -53,13 +57,13 @@ func (m *Model) handleConfirmKey(k tea.KeyMsg) (Model, tea.Cmd) {
 	switch k.String() {
 	case "s", "S":
 		m.closeConfirm()
-		m.applySide(config.SideCloud,
+		return *m, m.applySide(config.SideCloud,
 			fmt.Sprintf("%d messages (~%s tokens) of local history will be sent with the next request.",
 				c.messages, formatTokens(c.tokens)))
 	case "n", "N":
 		m.closeConfirm()
 		m.history, m.ctxUsed, m.tokPerSec = nil, 0, 0
-		m.applySide(config.SideCloud,
+		return *m, m.applySide(config.SideCloud,
 			"New cloud conversation: the local history above was NOT sent and is no longer in context.")
 	case "esc", "c", "C":
 		m.closeConfirm()

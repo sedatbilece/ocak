@@ -25,6 +25,8 @@ func parseCommand(input string) (cmd command, ok bool) {
 const helpText = `Commands
   /help             show this help
   /clear            clear the conversation
+  /models           list installed local models
+  /model <name>     select the local model (saved to config)
   /mode build|plan  switch agent mode (Tab)
   /side local|cloud switch side (Shift+Tab)
   /quit             exit (Ctrl+C)
@@ -35,4 +37,5 @@ Keys
   Esc               stop the current reply
   PgUp/PgDn         scroll the conversation
 
-Stage 0: replies come from the fake provider; no model is called.`
+Stage 1: the local side talks to Ollama; the cloud side still uses the
+fake provider until stage 6. Tools are not available yet.`

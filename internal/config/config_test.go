@@ -120,3 +120,21 @@ func TestContextLimitUsesProfile(t *testing.T) {
 		t.Fatal("cloud should be unknown (0)")
 	}
 }
+
+func TestLocalRequestParamsProfileOverrides(t *testing.T) {
+	c := Default()
+	c.Local.Model = "m:8b"
+	lp := c.LocalRequestParams()
+	if lp.NumCtx != 16384 || lp.NumPredict != 2048 || lp.Think || lp.Temperature != nil || lp.KeepAlive != "30m" {
+		t.Fatalf("defaults = %+v", lp)
+	}
+	temp, think := 0.6, true
+	c.Models["m:8b"] = ModelProfile{NumCtx: 8192, NumPredict: 1024, Temperature: &temp, Think: &think}
+	lp = c.LocalRequestParams()
+	if lp.NumCtx != 8192 || lp.NumPredict != 1024 || !lp.Think || *lp.Temperature != 0.6 {
+		t.Fatalf("profile = %+v", lp)
+	}
+	if c.ContextLimit() != 8192 {
+		t.Errorf("ContextLimit = %d", c.ContextLimit())
+	}
+}

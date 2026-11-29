@@ -120,7 +120,9 @@ type Usage struct {
 	CompletionTokens int
 	CachedTokens     int
 	CostUSD          float64
-	Duration         time.Duration
+	Duration         time.Duration // generation time, used for tok/s
+	// StopReason is why generation ended, e.g. "stop" or "length" (hit the output limit).
+	StopReason string
 }
 
 // TokensPerSecond returns completion throughput, or 0 if unknown.

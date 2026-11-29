@@ -11,3 +11,8 @@
 | 28.11.2026 | Repo | GitHub'da private. |
 | 28.11.2026 | Kısayollar | `Tab` build/plan, `Shift+Tab` local/cloud. |
 | 28.11.2026 | Local → cloud geçişi | Geçmiş varsa her zaman onay sorulur: geçmişi gönder / boş cloud sohbeti başlat / iptal. Cloud → local onaysız. Ayrıntı: PLAN.md 4.3 |
+| 29.11.2026 | Model seçimi (Aşama 1) | `local.model` boşsa kurulu ilk model otomatik seçilir ve not düşülür (config'e yazılmaz). `/model <ad>` seçimi config'e kaydeder; yalnızca `local.model` alanı güncellenir, oturumdaki diğer değişiklikler (taraf, mod, `-side`) yazılmaz. |
+| 29.11.2026 | `num_ctx` sınırı | Gönderilen `num_ctx`, modelin `/api/show` ile okunan azami bağlamını aşamaz; aşarsa azamiye indirilir ve kullanıcıya not düşülür. |
+| 29.11.2026 | `think` gönderimi | `think` yalnızca `thinking` yeteneği olan modellere gönderilir (Ollama diğerlerinde `think: true`'yu hata ile reddeder). |
+| 29.11.2026 | Cloud tarafı (Aşama 1–5) | OpenRouter Aşama 6'da gelene kadar cloud tarafı sahte sağlayıcıyı kullanır; geçiş diyaloğu yine çalışır. |
+| 29.11.2026 | Bağlam ölçümü doğrulandı | Ollama 0.20.6'da `prompt_eval_count` önbellekteki öneki de sayıyor (2. turda 146 ≥ 114+12). Gösterge = `prompt_eval_count + eval_count` birebir doğru. "merhaba" = 114 token. |

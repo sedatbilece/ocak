@@ -11,6 +11,7 @@ import (
 	"github.com/sedatbilece/ocak/internal/config"
 	"github.com/sedatbilece/ocak/internal/provider"
 	"github.com/sedatbilece/ocak/internal/provider/fake"
+	"github.com/sedatbilece/ocak/internal/provider/ollama"
 	"github.com/sedatbilece/ocak/internal/tui"
 )
 
@@ -73,19 +74,27 @@ func run() error {
 
 	wd, _ := os.Getwd()
 	m := tui.New(tui.Options{
-		Config:   cfg,
-		Provider: selectProvider(cfg),
-		Version:  version,
-		Workdir:  wd,
-		Notice:   notice,
+		Config:     cfg,
+		Providers:  selectProviders(cfg),
+		ConfigPath: *configPath,
+		Version:    version,
+		Workdir:    wd,
+		Notice:     notice,
 	})
 	_, err = tea.NewProgram(m, tea.WithAltScreen()).Run()
 	return err
 }
 
-// selectProvider picks the backend. Stage 0 only has the fake provider; the
-// Ollama and OpenRouter providers arrive in stages 1 and 6.
-func selectProvider(cfg config.Config) provider.Provider {
-	_ = cfg
-	return fake.New()
+// selectProviders picks the backend for each side. general.provider = "fake"
+// forces the demo provider everywhere. The cloud side uses the fake provider
+// until the OpenRouter provider arrives in stage 6.
+func selectProviders(cfg config.Config) map[config.Side]provider.Provider {
+	if cfg.General.Provider == "fake" {
+		f := fake.New()
+		return map[config.Side]provider.Provider{config.SideLocal: f, config.SideCloud: f}
+	}
+	return map[config.Side]provider.Provider{
+		config.SideLocal: ollama.New(cfg.Local.Host, cfg.Local.Model),
+		config.SideCloud: fake.New(),
+	}
 }

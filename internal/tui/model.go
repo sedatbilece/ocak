@@ -21,10 +21,14 @@ import (
 
 // Options configures a new TUI model.
 type Options struct {
-	Config   config.Config
-	Provider provider.Provider
-	Version  string
-	Workdir  string
+	Config config.Config
+	// Provider is used for both sides unless Providers has an entry for the side.
+	Provider  provider.Provider
+	Providers map[config.Side]provider.Provider
+	// ConfigPath is where /model saves the chosen model. Empty: never save.
+	ConfigPath string
+	Version    string
+	Workdir    string
 	// Notice is shown as the first note in the conversation (e.g. config warnings).
 	Notice string
 }
@@ -74,6 +78,7 @@ type Model struct {
 	cancel    context.CancelFunc
 
 	provStatus provider.Status
+	modelInfo  provider.ModelInfo // details of the active local model, zero until fetched
 	ctxUsed    int
 	tokPerSec  float64
 
@@ -99,17 +104,25 @@ func New(opts Options) Model {
 	m := Model{
 		opts: opts,
 		cfg:  opts.Config,
-		prov: opts.Provider,
+		prov: opts.providerFor(opts.Config.General.Side),
 		ta:   ta,
 		spin: sp,
 		vp:   viewport.New(80, 20),
 	}
 	m.entries = append(m.entries, entry{entryNote,
-		fmt.Sprintf("ocak %s · provider: %s · type /help for commands", opts.Version, opts.Provider.Name())})
+		fmt.Sprintf("ocak %s · provider: %s · type /help for commands", opts.Version, m.prov.Name())})
 	if opts.Notice != "" {
 		m.entries = append(m.entries, entry{entryNote, opts.Notice})
 	}
 	return m
+}
+
+// providerFor returns the provider for a side.
+func (o Options) providerFor(side config.Side) provider.Provider {
+	if p := o.Providers[side]; p != nil {
+		return p
+	}
+	return o.Provider
 }
 
 // --- messages ---------------------------------------------------------------
@@ -142,7 +155,7 @@ func waitEvent(id int, ch <-chan provider.ChatEvent) tea.Cmd {
 // --- bubbletea --------------------------------------------------------------
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, fetchStatus(m.prov), m.spin.Tick)
+	return tea.Batch(textarea.Blink, m.startupCmds(), m.spin.Tick)
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -164,6 +177,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.provStatus = msg.st
 		}
 		return m, nil
+
+	case modelsMsg:
+		return m.handleModels(msg)
+
+	case detailsMsg:
+		return m.handleDetails(msg)
 
 	case streamEventMsg:
 		if msg.id != m.streamID {
@@ -202,11 +221,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "shift+tab":
 			if m.cfg.General.Side == config.SideLocal {
-				m.requestSide(config.SideCloud)
-			} else {
-				m.requestSide(config.SideLocal)
+				return m, m.requestSide(config.SideCloud)
 			}
-			return m, nil
+			return m, m.requestSide(config.SideLocal)
 		case "pgup":
 			m.vp.SetYOffset(m.vp.YOffset - m.vp.Height + 1)
 			return m, nil
@@ -270,12 +287,7 @@ func (m *Model) submit() (Model, tea.Cmd) {
 	m.addEntry(entryAssistant, "")
 
 	ctx, cancel := context.WithCancel(context.Background())
-	ch, err := m.prov.Chat(ctx, provider.ChatRequest{
-		Model:     m.provStatus.Model,
-		Messages:  append([]provider.Message(nil), m.history...),
-		MaxTokens: m.cfg.Local.NumPredict,
-		NumCtx:    m.cfg.ContextLimit(),
-	})
+	ch, err := m.prov.Chat(ctx, m.buildRequest())
 	if err != nil {
 		cancel()
 		m.entries = m.entries[:len(m.entries)-1]
@@ -284,6 +296,9 @@ func (m *Model) submit() (Model, tea.Cmd) {
 	}
 	m.streamID++
 	m.stream, m.cancel, m.streaming = ch, cancel, true
+	if m.provStatus.State == provider.StateUnloaded {
+		m.provStatus.State = provider.StateLoading // the first request loads the model
+	}
 	m.refresh(true)
 	return *m, tea.Batch(waitEvent(m.streamID, ch), m.spin.Tick)
 }
@@ -291,7 +306,7 @@ func (m *Model) submit() (Model, tea.Cmd) {
 func (m *Model) handleStream(msg streamEventMsg) (Model, tea.Cmd) {
 	if !msg.ok {
 		m.finishStream()
-		return *m, nil
+		return *m, fetchStatus(m.prov) // the model is loaded now; refresh VRAM and context
 	}
 	ev := msg.ev
 	switch ev.Kind {
@@ -301,6 +316,10 @@ func (m *Model) handleStream(msg streamEventMsg) (Model, tea.Cmd) {
 		if ev.Usage != nil {
 			m.ctxUsed = ev.Usage.PromptTokens + ev.Usage.CompletionTokens
 			m.tokPerSec = ev.Usage.TokensPerSecond()
+			if ev.Usage.StopReason == "length" {
+				m.addEntry(entryNote, fmt.Sprintf("reply cut off at the output limit (%d tokens, num_predict)",
+					ev.Usage.CompletionTokens))
+			}
 		}
 	case provider.EventError:
 		m.addEntry(entryError, ev.Err.Error())
@@ -351,7 +370,7 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 		return *m, tea.Quit
 	case "side":
 		if len(c.Args) == 1 && (c.Args[0] == "local" || c.Args[0] == "cloud") {
-			m.requestSide(config.Side(c.Args[0]))
+			return *m, m.requestSide(config.Side(c.Args[0]))
 		} else {
 			m.addEntry(entryError, "usage: /side local|cloud")
 		}
@@ -362,6 +381,10 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 		} else {
 			m.addEntry(entryError, "usage: /mode build|plan")
 		}
+	case "models":
+		return *m, listModels(m.prov, false)
+	case "model":
+		return m.runModelCommand(c.Args)
 	default:
 		m.addEntry(entryError, fmt.Sprintf("unknown command /%s — type /help", c.Name))
 	}
@@ -456,7 +479,7 @@ func (m Model) renderEntries() string {
 
 func (m Model) headerView() string {
 	left := styleHeaderName.Render("ocak") + styleHeader.Render(" "+m.opts.Version+" · "+shortPath(m.opts.Workdir))
-	right := styleHeader.Render("stage 0 · " + m.prov.Name() + " provider")
+	right := styleHeader.Render("stage 1 · " + m.prov.Name() + " provider")
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
 		return lipgloss.NewStyle().MaxWidth(m.width).Render(left)
@@ -473,12 +496,12 @@ func (m Model) hintView() string {
 }
 
 func (m Model) statusInfo() statusInfo {
-	model := m.cfg.ActiveModel()
-	if model == "" {
-		model = m.provStatus.Model
+	model := m.activeModel()
+	ctxMax := m.effectiveNumCtx()
+	if m.cfg.General.Side == config.SideCloud {
+		ctxMax = 0
 	}
-	ctxMax := m.cfg.ContextLimit()
-	if m.provStatus.ContextLength > 0 {
+	if m.provStatus.State == provider.StateReady && m.provStatus.ContextLength > 0 {
 		ctxMax = m.provStatus.ContextLength
 	}
 	state := m.provStatus.State

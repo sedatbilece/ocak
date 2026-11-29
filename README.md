@@ -3,22 +3,33 @@
 Terminal üzerinde çalışan, yerel (Ollama) ve bulut (OpenRouter) modellerle kullanılan bir kodlama ajanı.
 Go ile yazılır, tek `.exe` olarak dağıtılır.
 
-> Durum: **Aşama 0 (iskelet)**. Arayüz, config ve sahte sağlayıcı hazır; henüz gerçek modele bağlanmıyor.
+> Durum: **Aşama 1 (local çekirdek)**. Local taraf Ollama'ya native API ile bağlanıyor; cloud taraf
+> Aşama 6'ya kadar sahte sağlayıcıyı kullanıyor. Araçlar (dosya okuma/yazma, bash) Aşama 2'de.
 
 ## Derleme ve çalıştırma
 
 Go 1.27+ gerekir (`go.mod` ile aynı).
 
 ```powershell
-go build -ldflags "-X main.version=0.0.1-stage0" -o bin\ocak.exe .\cmd\ocak
+go build -ldflags "-X main.version=0.0.2-stage1" -o bin\ocak.exe .\cmd\ocak
 .\bin\ocak.exe                # arayüzü açar
 .\bin\ocak.exe -init-config   # %APPDATA%\ocak\config.toml dosyasını varsayılanlarla oluşturur
 .\bin\ocak.exe -version
 go test ./...
 ```
 
+Gerçek Ollama ile entegrasyon testi (sunucu açık olmalı):
+
+```powershell
+$env:OCAK_OLLAMA_MODEL = "huihui_ai/qwen3-abliterated:8b"; go test ./internal/provider/ollama -run Real -v
+```
+
+`local.model` boşsa kurulu ilk model seçilir. `/models` kurulu modelleri listeler,
+`/model <ad>` modeli değiştirir ve config'e kaydeder.
+
 Kısayollar: `Enter` gönder, `Alt+Enter` yeni satır, `Esc` cevabı durdur, `Tab` build/plan,
 `Shift+Tab` local/cloud, `/help` komut listesi.
+`general.provider = "fake"` ayarı her iki tarafta da sahte sağlayıcıyı kullanır (Ollama gerekmez).
 
 ## Neden?
 

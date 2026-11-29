@@ -262,6 +262,39 @@ func (c Config) ActiveModel() string {
 	return c.Local.Model
 }
 
+// LocalParams are the per-request Ollama settings after applying the model profile.
+type LocalParams struct {
+	NumCtx      int
+	NumPredict  int
+	Think       bool
+	Temperature *float64 // nil: model default
+	KeepAlive   string
+}
+
+// LocalRequestParams returns the settings to send with every request for the
+// active local model: [local] values overridden by [models."<name>"].
+func (c Config) LocalRequestParams() LocalParams {
+	lp := LocalParams{
+		NumCtx:     c.Local.NumCtx,
+		NumPredict: c.Local.NumPredict,
+		Think:      c.Local.Think,
+		KeepAlive:  c.Local.KeepAlive,
+	}
+	if p, ok := c.Models[c.Local.Model]; ok {
+		if p.NumCtx > 0 {
+			lp.NumCtx = p.NumCtx
+		}
+		if p.NumPredict > 0 {
+			lp.NumPredict = p.NumPredict
+		}
+		if p.Think != nil {
+			lp.Think = *p.Think
+		}
+		lp.Temperature = p.Temperature
+	}
+	return lp
+}
+
 // ContextLimit returns the context window the harness should budget for on the
 // current side, applying any per-model profile. Cloud returns 0 (unknown until
 // the model catalogue is fetched).
@@ -269,8 +302,5 @@ func (c Config) ContextLimit() int {
 	if c.General.Side == SideCloud {
 		return 0
 	}
-	if p, ok := c.Models[c.Local.Model]; ok && p.NumCtx > 0 {
-		return p.NumCtx
-	}
-	return c.Local.NumCtx
+	return c.LocalRequestParams().NumCtx
 }
