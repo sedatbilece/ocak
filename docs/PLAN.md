@@ -559,6 +559,7 @@ Hedef: local araç tanımlarının toplamı **≤ 600 token**.
 | **3. Bağlam yönetimi** | 3–4 gün | Thinking temizleme, compaction, kırpılma tespiti, `/tokens` | 30+ turluk oturum bağlam aşımı olmadan sürüyor |
 | **4. GPU + durum** | 2–3 gün | nvidia-smi izleyici, `/api/ps` poller, VRAM hesabı ve uyarıları | Durum çubuğu 2 sn'de bir güncel; CPU'ya taşma uyarısı tetikleniyor |
 | **5. `/settings`** | 4–5 gün | Sekmeli ayar ekranı, canlı doğrulama, `/set`, profiller | Tüm config alanları terminalden değiştirilebiliyor |
+| **5b. Yeni araçlar** | 3–5 gün | `todo`, `multiedit`, `ls`, `symbols`, düzenleme sonrası kontrol, arka planda `bash` (docs/ARAC-ADAYLARI.md) | Eval ve 32 turluk test yeni araçlarla geçiyor; prompt + araçlar ≤ 2.000 token |
 | **6. Cloud** | 4–5 gün | OpenRouter istemcisi, keyring, katalog, maliyet/kredi, bütçe | Local ↔ cloud geçişi oturumu bozmadan çalışıyor |
 | **7. Cila** | 3–4 gün | `/doctor`, oturum devam, tema, Windows/Linux/macOS build | Tek `.exe` temiz bir Windows'ta çalışıyor |
 
