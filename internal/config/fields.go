@@ -260,7 +260,7 @@ func Fields() []Field {
 
 		enumField("Cloud", "cloud.provider", "Provider", "only OpenRouter for now",
 			[]string{"openrouter"}, func(c *Config) *string { return &c.Cloud.Provider }),
-		strField("Cloud", "cloud.model", "Model", "OpenRouter model id (stage 6)",
+		strField("Cloud", "cloud.model", "Model", "OpenRouter model id (vendor/model); /model on the cloud side lists them",
 			func(c *Config) *string { return &c.Cloud.Model }),
 		intField("Cloud", "cloud.max_tokens", "Output limit", "max tokens per reply",
 			predictSteps, func(c *Config) *int { return &c.Cloud.MaxTokens }),
@@ -270,10 +270,12 @@ func Fields() []Field {
 			[]float64{0, 0.5, 1, 2, 5, 10, 20}, func(c *Config) *float64 { return &c.Cloud.MaxSessionUSD }),
 		listField("Cloud", "cloud.fallback_models", "Fallback models", "comma-separated, tried in order",
 			func(c *Config) *[]string { return &c.Cloud.FallbackModels }),
+		listField("Cloud", "cloud.favorite_models", "Favorite models", "starred in /model (Ctrl+F there) and listed first",
+			func(c *Config) *[]string { return &c.Cloud.FavoriteModels }),
 
 		listField("Tools", "local.tools", "Local tools", "comma-separated: read, write, edit, multiedit, bash, grep, glob, ls, symbols, todo",
 			func(c *Config) *[]string { return &c.Local.Tools }),
-		listField("Tools", "cloud.tools", "Cloud tools", "comma-separated; webfetch arrives later",
+		listField("Tools", "cloud.tools", "Cloud tools", "comma-separated; webfetch asks before every fetch",
 			func(c *Config) *[]string { return &c.Cloud.Tools }),
 		boolField("Tools", "general.check_after_edit", "Check after edit", "run go vet / syntax checks after edits and tell the model about problems",
 			func(c *Config) *bool { return &c.General.CheckAfterEdit }),

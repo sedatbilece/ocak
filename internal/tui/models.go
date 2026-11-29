@@ -13,7 +13,7 @@ import (
 )
 
 // modelSetter is implemented by providers whose active model can change at
-// runtime (Ollama). The fake provider has a single fixed model.
+// runtime (Ollama, OpenRouter). The fake provider has a single fixed model.
 type modelSetter interface {
 	SetModel(id string)
 }
@@ -48,14 +48,18 @@ func fetchDetails(p provider.Provider, id string) tea.Cmd {
 }
 
 // startupCmds loads the provider status and the active model, picking the
-// first installed model when the local side has none configured.
+// first installed model when the local side has none configured. The cloud
+// side never picks a model on its own: that would choose what to pay for.
 func (m *Model) startupCmds() tea.Cmd {
 	cmds := []tea.Cmd{fetchStatus(m.prov)}
-	if _, ok := m.prov.(modelSetter); ok && m.cfg.General.Side == config.SideLocal {
-		if m.cfg.Local.Model == "" {
+	if _, ok := m.prov.(modelSetter); ok {
+		switch id := m.cfg.ActiveModel(); {
+		case id != "":
+			cmds = append(cmds, fetchDetails(m.prov, id))
+		case m.cfg.General.Side == config.SideLocal:
 			cmds = append(cmds, listModels(m.prov, true))
-		} else {
-			cmds = append(cmds, fetchDetails(m.prov, m.cfg.Local.Model))
+		default:
+			m.addEntry(entryNote, "no cloud model selected — use /model to pick one")
 		}
 	}
 	return tea.Batch(cmds...)
@@ -67,7 +71,11 @@ func (m *Model) handleModels(msg modelsMsg) (Model, tea.Cmd) {
 		return *m, nil
 	}
 	if len(msg.models) == 0 {
-		m.addEntry(entryError, "no local models installed — run `ollama pull <model>` first")
+		if m.cfg.General.Side == config.SideCloud {
+			m.addEntry(entryError, "the cloud model list is empty")
+		} else {
+			m.addEntry(entryError, "no local models installed — run `ollama pull <model>` first")
+		}
 		return *m, nil
 	}
 	if msg.auto {
@@ -83,8 +91,8 @@ func (m *Model) handleModels(msg modelsMsg) (Model, tea.Cmd) {
 }
 
 func (m *Model) handleDetails(msg detailsMsg) (Model, tea.Cmd) {
-	if msg.id != m.cfg.Local.Model {
-		return *m, nil // the model changed while the request was in flight
+	if msg.id != m.cfg.ActiveModel() {
+		return *m, nil // the model or side changed while the request was in flight
 	}
 	openPanel := m.pendingProfile == msg.id
 	m.pendingProfile = ""
@@ -94,6 +102,12 @@ func (m *Model) handleDetails(msg detailsMsg) (Model, tea.Cmd) {
 		return *m, nil
 	}
 	m.modelInfo = msg.info
+	if m.cfg.General.Side == config.SideCloud {
+		if !msg.info.SupportsTools {
+			m.addEntry(entryWarning, msg.id+" does not support tool calls on OpenRouter; ocak cannot edit files or run commands with it")
+		}
+		return *m, nil
+	}
 	if openPanel && !m.streaming && m.confirm == nil && m.picker == nil {
 		m.openProfile(msg.info) // the panel shows the capped context itself
 		return *m, nil
@@ -106,16 +120,22 @@ func (m *Model) handleDetails(msg detailsMsg) (Model, tea.Cmd) {
 	return *m, nil
 }
 
-// selectModel makes id the active local model and optionally saves it to the config file.
+// selectModel makes id the active model of the current side and optionally
+// saves it to the config file.
 func (m *Model) selectModel(id string, persist bool) tea.Cmd {
-	m.cfg.Local.Model = id
+	side := m.cfg.General.Side
+	if side == config.SideCloud {
+		m.cfg.Cloud.Model = id
+	} else {
+		m.cfg.Local.Model = id
+	}
 	m.modelInfo = provider.ModelInfo{}
 	m.provStatus = provider.Status{Model: id, State: provider.StateUnknown}
 	if s, ok := m.prov.(modelSetter); ok {
 		s.SetModel(id)
 	}
 	if persist {
-		if err := saveLocalModel(m.opts.ConfigPath, id); err != nil {
+		if err := saveModel(m.opts.ConfigPath, side, id); err != nil {
 			m.addEntry(entryError, "model selected for this session, but not saved: "+err.Error())
 		} else if m.opts.ConfigPath != "" {
 			m.addEntry(entryNote, "model: "+id+" (saved to config)")
@@ -126,9 +146,9 @@ func (m *Model) selectModel(id string, persist bool) tea.Cmd {
 	return tea.Batch(fetchDetails(m.prov, id), fetchStatus(m.prov))
 }
 
-// saveLocalModel updates local.model in the config file without writing any
-// other runtime change (side, mode, command-line overrides).
-func saveLocalModel(path, id string) error {
+// saveModel updates local.model or cloud.model in the config file without
+// writing any other runtime change (side, mode, command-line overrides).
+func saveModel(path string, side config.Side, id string) error {
 	if path == "" {
 		return nil
 	}
@@ -136,15 +156,19 @@ func saveLocalModel(path, id string) error {
 	if err != nil {
 		return err
 	}
-	cfg.Local.Model = id
+	if side == config.SideCloud {
+		cfg.Cloud.Model = id
+	} else {
+		cfg.Local.Model = id
+	}
 	return config.Save(path, cfg)
 }
 
 // runModelCommand handles "/model" and "/models" (open the picker) and
 // "/model <name>" (select directly).
 func (m *Model) runModelCommand(args []string) (Model, tea.Cmd) {
-	if _, ok := m.prov.(modelSetter); !ok || m.cfg.General.Side != config.SideLocal {
-		m.addEntry(entryError, "/model works on the local side with Ollama for now")
+	if _, ok := m.prov.(modelSetter); !ok {
+		m.addEntry(entryError, "/model: the "+m.prov.Name()+" provider has a fixed model")
 		return *m, nil
 	}
 	if m.streaming {
@@ -184,13 +208,33 @@ func (m Model) buildRequest(ag *agent.Agent) provider.ChatRequest {
 	if ag != nil && ag.TextTools {
 		sys += agent.TextToolPrompt(ag.Tools)
 	}
-	msgs := make([]provider.Message, 0, len(m.history)+1)
+	hist := m.history
+	if ag != nil {
+		// Calls to tools this side does not have become notes (PLAN.md 4.3).
+		avail := map[string]bool{}
+		for _, t := range ag.Known {
+			for _, on := range ag.Tools {
+				if on.Name() == t.Name() {
+					avail[t.Name()] = true
+				}
+			}
+		}
+		if m.cfg.General.Mode == config.ModePlan {
+			for _, n := range m.sideTools() { // plan mode hides tools, it does not remove them
+				avail[n] = true
+			}
+		}
+		hist = agent.AdaptHistory(hist, avail)
+	}
+	msgs := make([]provider.Message, 0, len(hist)+1)
 	msgs = append(msgs, provider.Message{Role: provider.RoleSystem, Content: sys})
-	msgs = append(msgs, m.history...)
+	msgs = append(msgs, hist...)
 
 	req := provider.ChatRequest{Model: m.activeModel(), Messages: msgs}
 	if m.cfg.General.Side == config.SideCloud {
 		req.MaxTokens = m.cfg.Cloud.MaxTokens
+		req.Reasoning = m.cfg.Cloud.Reasoning
+		req.Fallbacks = m.cfg.Cloud.FallbackModels
 		return req
 	}
 	lp := m.cfg.LocalRequestParams()

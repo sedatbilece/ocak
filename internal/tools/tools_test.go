@@ -52,7 +52,7 @@ func TestLocalToolDescriptionsBudget(t *testing.T) {
 }
 
 func TestSelect(t *testing.T) {
-	got := Select([]string{"bash", "read", "webfetch", "read", "edit"}, false)
+	got := Select([]string{"bash", "read", "nosuchtool", "read", "edit"}, false)
 	var names []string
 	for _, tl := range got {
 		names = append(names, tl.Name())

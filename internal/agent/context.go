@@ -98,6 +98,9 @@ type Compaction struct {
 	DroppedMsgs    int
 	TrimmedMsgs    int   // large messages shortened in the middle
 	SummaryErr     error // summarizing failed; older turns were dropped instead
+	// SummaryUsage is what the summary request cost (tokens, and USD on the
+	// cloud side), so the session total includes it.
+	SummaryUsage *provider.Usage
 }
 
 func (c Compaction) String() string {
@@ -320,7 +323,8 @@ func (c *ContextManager) Prepare(ctx context.Context, req provider.ChatRequest) 
 		if keep > 0 && len(starts) > keep {
 			cut := starts[len(starts)-keep]
 			old := msgs[1:cut]
-			summary, err := c.summarize(ctx, req, old)
+			summary, usage, err := c.summarize(ctx, req, old)
+			rep.SummaryUsage = usage
 			if ctx.Err() != nil {
 				return req, nil
 			}
@@ -472,7 +476,7 @@ unless it was changed later. Copy names, identifiers, numbers and paths exactly.
 Drop greetings, tool output details and anything already resolved.`
 
 // summarize asks the model to compress old messages into one summary text.
-func (c *ContextManager) summarize(ctx context.Context, req provider.ChatRequest, old []provider.Message) (string, error) {
+func (c *ContextManager) summarize(ctx context.Context, req provider.ChatRequest, old []provider.Message) (string, *provider.Usage, error) {
 	// Keep the transcript itself well inside the window.
 	maxChars := int(float64(c.Budget()-summaryMaxTokens-400) / c.getFactor() * 0.8)
 	transcript := renderTranscript(old, maxChars)
@@ -490,29 +494,32 @@ func (c *ContextManager) summarize(ctx context.Context, req provider.ChatRequest
 	}
 	ch, err := c.Provider.Chat(ctx, sreq)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var b strings.Builder
+	var usage *provider.Usage
 	for ev := range ch {
 		switch ev.Kind {
 		case provider.EventTextDelta:
 			b.WriteString(ev.Text)
+		case provider.EventUsage:
+			usage = ev.Usage
 		case provider.EventError:
 			err = ev.Err
 		}
 	}
 	if err != nil {
-		return "", err
+		return "", usage, err
 	}
 	text := strings.TrimSpace(StripToolMarkup(b.String()))
 	if text == "" {
-		return "", fmt.Errorf("the model returned an empty summary")
+		return "", usage, fmt.Errorf("the model returned an empty summary")
 	}
 	out := SummaryPrefix + "\n" + text
 	if files := touchedFiles(old); len(files) > 0 {
 		out += "\nFiles involved: " + strings.Join(files, ", ")
 	}
-	return out, nil
+	return out, usage, nil
 }
 
 // renderTranscript writes messages as plain text for the summarizer, with

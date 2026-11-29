@@ -13,6 +13,8 @@ import (
 	"github.com/sedatbilece/ocak/internal/provider"
 	"github.com/sedatbilece/ocak/internal/provider/fake"
 	"github.com/sedatbilece/ocak/internal/provider/ollama"
+	"github.com/sedatbilece/ocak/internal/provider/openrouter"
+	"github.com/sedatbilece/ocak/internal/secret"
 	"github.com/sedatbilece/ocak/internal/tui"
 )
 
@@ -77,10 +79,20 @@ func run() error {
 	// Cancelling ctx stops background work such as the nvidia-smi watcher.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	keyPath := secret.Path(*configPath)
+	key, keySource, keyErr := cloudKey(keyPath)
+	if keyErr != nil {
+		if notice != "" {
+			notice += "\n"
+		}
+		notice += "the saved OpenRouter key could not be read: " + keyErr.Error() + " — enter it again with /key"
+	}
 	m := tui.New(tui.Options{
 		Config:     cfg,
-		Providers:  selectProviders(cfg),
+		Providers:  selectProviders(cfg, key),
 		ConfigPath: *configPath,
+		KeyPath:    keyPath,
+		KeySource:  keySource,
 		Version:    version,
 		Workdir:    wd,
 		Notice:     notice,
@@ -98,16 +110,31 @@ func run() error {
 	return err
 }
 
+// cloudKey finds the OpenRouter key: OPENROUTER_API_KEY first, then the
+// DPAPI-encrypted file saved with /key. source is "env", "saved" or "".
+func cloudKey(keyPath string) (key, source string, err error) {
+	if k := os.Getenv(openrouter.KeyEnv); k != "" {
+		return k, "env", nil
+	}
+	k, err := secret.Load(keyPath)
+	if err != nil || k == "" {
+		return "", "", err
+	}
+	return k, "saved", nil
+}
+
 // selectProviders picks the backend for each side. general.provider = "fake"
-// forces the demo provider everywhere. The cloud side uses the fake provider
-// until the OpenRouter provider arrives in stage 6.
-func selectProviders(cfg config.Config) map[config.Side]provider.Provider {
+// forces the demo provider everywhere. The OpenRouter key is never stored in
+// the config.
+func selectProviders(cfg config.Config, cloudKey string) map[config.Side]provider.Provider {
 	if cfg.General.Provider == "fake" {
 		f := fake.New()
 		return map[config.Side]provider.Provider{config.SideLocal: f, config.SideCloud: f}
 	}
 	return map[config.Side]provider.Provider{
 		config.SideLocal: ollama.New(cfg.Local.Host, cfg.Local.Model),
-		config.SideCloud: fake.New(),
+		config.SideCloud: openrouter.New(openrouter.Options{
+			Key: cloudKey, Model: cfg.Cloud.Model, CacheDir: openrouter.DefaultCacheDir(),
+		}),
 	}
 }

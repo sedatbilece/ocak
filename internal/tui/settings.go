@@ -330,6 +330,11 @@ func (m Model) settingsView(width, height int) string {
 		title = "Model profiles (empty = use the Local default)"
 	}
 	lines = append(lines, lipgloss.NewStyle().Bold(true).Render(title), "")
+	if title == "Cloud" {
+		// The key is not a config value: it is entered with /key and saved encrypted.
+		lines = append(lines, fmt.Sprintf("  %-19s %s", "API key", styleUser.Render(m.keyStatus()))+
+			"  "+styleHint.Render("change with /key"), "")
+	}
 	for i, r := range rows {
 		cursor := "  "
 		if i == s.row {

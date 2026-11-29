@@ -33,8 +33,12 @@ type Options struct {
 	Providers map[config.Side]provider.Provider
 	// ConfigPath is where /model saves the chosen model. Empty: never save.
 	ConfigPath string
-	Version    string
-	Workdir    string
+	// KeyPath is where /key saves the encrypted OpenRouter key; KeySource
+	// says where the current key came from: "env", "saved" or "".
+	KeyPath   string
+	KeySource string
+	Version   string
+	Workdir   string
 	// Notice is shown as the first note in the conversation (e.g. config warnings).
 	Notice string
 	// Monitor starts the live status: the nvidia-smi watcher and the 5 s
@@ -95,13 +99,14 @@ type Model struct {
 	textTools   bool // the running turn uses text tool calls (see agent.TextTools)
 	toolRunning bool // a tool started and has not reported its result yet
 
-	env  *tools.Env
-	perm *permission.Checker
-	ctxm *agent.ContextManager    // local side only; lives for the session (calibration)
-	ask  *agent.PermissionRequest // non-nil while a permission question is open
+	env      *tools.Env
+	perm     *permission.Checker
+	ctxm     *agent.ContextManager    // local side; lives for the session (calibration)
+	ctxCloud *agent.ContextManager    // cloud side, separate calibration
+	ask      *agent.PermissionRequest // non-nil while a permission question is open
 
 	provStatus provider.Status
-	modelInfo  provider.ModelInfo // details of the active local model, zero until fetched
+	modelInfo  provider.ModelInfo // details of the active model of the current side, zero until fetched
 	ctxUsed    int
 	tokPerSec  float64
 
@@ -114,6 +119,19 @@ type Model struct {
 	vram        *ollama.VRAMEstimator
 	spillWarned map[string]bool
 	spillWaits  map[string]int
+
+	// Cloud cost (stage 6).
+	lastCost      float64 // USD of the last cloud request
+	sessionCost   float64 // USD spent on the cloud side this session
+	cloudRequests int
+	cacheFrac     float64            // cached share of the last cloud prompt
+	budgetExtra   float64            // raised with /budget for this session
+	heldMessage   string             // a message refused over budget, restored after /budget
+	cloudInfo     provider.ModelInfo // cloud model details for the switch dialog's estimate
+	cloudNoticed  bool               // the "data leaves this computer" note was shown
+	compacting    bool               // the cloud model is compacting before a switch to local
+	keyDlg        *keyDialog         // non-nil while /key is open
+	keySource     string             // where the OpenRouter key came from: "env", "saved" or ""
 
 	confirm  *sideConfirm    // non-nil while the local→cloud dialog is open
 	picker   *modelPicker    // non-nil while the model picker is open
@@ -140,17 +158,19 @@ func New(opts Options) Model {
 	sp.Style = lipgloss.NewStyle().Foreground(colAccent)
 
 	m := Model{
-		opts: opts,
-		cfg:  opts.Config,
-		prov: opts.providerFor(opts.Config.General.Side),
-		ta:   ta,
-		spin: sp,
-		vp:   viewport.New(80, 20),
-		env:  tools.NewEnv(opts.Workdir, opts.Config.Local.ToolOutputLimit),
-		perm: permission.New(opts.Config.Permissions),
-		ctxm: &agent.ContextManager{},
-		vram: &ollama.VRAMEstimator{},
+		opts:     opts,
+		cfg:      opts.Config,
+		prov:     opts.providerFor(opts.Config.General.Side),
+		ta:       ta,
+		spin:     sp,
+		vp:       viewport.New(80, 20),
+		env:      tools.NewEnv(opts.Workdir, opts.Config.Local.ToolOutputLimit),
+		perm:     permission.New(opts.Config.Permissions),
+		ctxm:     &agent.ContextManager{},
+		ctxCloud: &agent.ContextManager{},
+		vram:     &ollama.VRAMEstimator{},
 
+		keySource:   opts.KeySource,
 		spillWarned: map[string]bool{},
 		spillWaits:  map[string]int{},
 	}
@@ -158,6 +178,9 @@ func New(opts Options) Model {
 		fmt.Sprintf("ocak %s · provider: %s · type /help for commands", opts.Version, m.prov.Name())})
 	if opts.Notice != "" {
 		m.entries = append(m.entries, entry{entryNote, opts.Notice})
+	}
+	if m.cfg.General.Side == config.SideCloud {
+		m.cloudNotice()
 	}
 	return m
 }
@@ -235,6 +258,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case detailsMsg:
 		return m.handleDetails(msg)
 
+	case cloudInfoMsg:
+		if msg.info.ID != "" {
+			m.cloudInfo = msg.info
+		}
+		return m, nil
+
+	case localCompactedMsg:
+		return m.handleLocalCompacted(msg)
+
 	case streamEventMsg:
 		if msg.id != m.streamID {
 			return m, nil // stale event from a cancelled stream
@@ -258,6 +290,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.ask != nil {
 			return m.handleAskKey(msg)
+		}
+		if m.keyDlg != nil {
+			return m.handleKeyDialogKey(msg)
 		}
 		if m.profile != nil {
 			return m.handleProfileKey(msg)
@@ -329,8 +364,10 @@ func (m Model) View() string {
 		inputArea = m.pickerView(m.width)
 	case m.confirm != nil:
 		inputArea = m.confirmView(m.width)
+	case m.keyDlg != nil:
+		inputArea = m.keyDialogView(m.width)
 	}
-	if m.ask != nil || m.profile != nil || m.picker != nil || m.confirm != nil {
+	if m.ask != nil || m.profile != nil || m.picker != nil || m.confirm != nil || m.keyDlg != nil {
 		// Dialogs can be taller than the input box; shrink the view to fit.
 		extra := lipgloss.Height(inputArea) - (inputLines + inputChrome)
 		if extra > 0 && m.vp.Height-extra >= 1 {
@@ -387,6 +424,10 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 		return m.runGetCommand(c.Args)
 	case "settings":
 		return m.openSettings()
+	case "budget":
+		m.runBudgetCommand(c.Args)
+	case "key":
+		return m.runKeyCommand(c.Args)
 	default:
 		m.addEntry(entryError, fmt.Sprintf("unknown command /%s — type /help", c.Name))
 	}
@@ -499,7 +540,7 @@ func (m Model) renderEntries() string {
 
 func (m Model) headerView() string {
 	left := styleHeaderName.Render("ocak") + styleHeader.Render(" "+m.opts.Version+" · "+shortPath(m.opts.Workdir))
-	right := styleHeader.Render("stage 2 · " + m.prov.Name() + " provider")
+	right := styleHeader.Render(m.prov.Name())
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
 		return lipgloss.NewStyle().MaxWidth(m.width).Render(left)
@@ -524,7 +565,7 @@ func (m Model) statusInfo() statusInfo {
 	model := m.activeModel()
 	ctxMax := m.effectiveNumCtx()
 	if m.cfg.General.Side == config.SideCloud {
-		ctxMax = 0
+		ctxMax = m.modelInfo.ContextLength
 	}
 	if m.provStatus.State == provider.StateReady && m.provStatus.ContextLength > 0 {
 		ctxMax = m.provStatus.ContextLength
@@ -546,6 +587,17 @@ func (m Model) statusInfo() statusInfo {
 		GPU:         m.gpu,
 		GPUNote:     m.gpuNote,
 		GPUFrac:     -1,
+
+		LastCost:    m.lastCost,
+		SessionCost: m.sessionCost,
+		Budget:      m.budgetLimit(),
+		Credit:      m.provStatus.CreditRemainingUSD,
+		CreditKnown: m.provStatus.CreditKnown,
+		CacheFrac:   -1,
+		Requests:    m.cloudRequests,
+	}
+	if m.cloudRequests > 0 {
+		si.CacheFrac = m.cacheFrac
 	}
 	if st := m.provStatus; st.State == provider.StateReady && st.SizeBytes > 0 {
 		si.GPUFrac = st.GPUFraction()

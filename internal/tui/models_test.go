@@ -72,7 +72,7 @@ func runAll(t *testing.T, m Model, cmd tea.Cmd) Model {
 		switch msg := c().(type) {
 		case tea.BatchMsg:
 			queue = append(queue, msg...)
-		case statusMsg, modelsMsg, detailsMsg, streamEventMsg:
+		case statusMsg, modelsMsg, detailsMsg, streamEventMsg, cloudInfoMsg, localCompactedMsg:
 			next, nc := m.Update(msg)
 			m = next.(Model)
 			queue = append(queue, nc)

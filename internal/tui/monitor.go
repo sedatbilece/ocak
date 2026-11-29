@@ -96,10 +96,10 @@ func (m *Model) handleGPU(msg gpuMsg) (Model, tea.Cmd) {
 // handleStatusTick polls the provider on the local side; the cloud side has
 // its own status in stage 6.
 func (m *Model) handleStatusTick() (Model, tea.Cmd) {
-	if m.cfg.General.Side == config.SideLocal {
-		if _, ok := m.prov.(modelSetter); ok {
-			return *m, tea.Batch(fetchStatus(m.prov), statusTick())
-		}
+	// Ollama: model state and memory. OpenRouter: credit, which the provider
+	// re-reads at most every 60 s and after each request.
+	if _, ok := m.prov.(modelSetter); ok {
+		return *m, tea.Batch(fetchStatus(m.prov), statusTick())
 	}
 	return *m, statusTick()
 }
@@ -116,8 +116,12 @@ func (m *Model) handleStatus(msg statusMsg) (Model, tea.Cmd) {
 		}
 		return *m, nil
 	}
-	if m.provStatus.State == provider.StateError && msg.st.State != provider.StateError {
-		m.addEntry(entryNote, "Ollama is reachable again")
+	if m.provStatus.State == provider.StateError && msg.st.State != provider.StateError && m.polls > 1 {
+		name := "Ollama"
+		if m.cfg.General.Side == config.SideCloud {
+			name = "OpenRouter"
+		}
+		m.addEntry(entryNote, name+" is reachable again")
 	}
 	if m.provStatus.State == provider.StateLoading && msg.st.State == provider.StateUnloaded && m.streaming {
 		msg.st.State = provider.StateLoading // still loading for the running request

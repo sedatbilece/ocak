@@ -16,6 +16,8 @@ import (
 	"github.com/sedatbilece/ocak/internal/permission"
 	"github.com/sedatbilece/ocak/internal/provider"
 	"github.com/sedatbilece/ocak/internal/provider/ollama"
+	"github.com/sedatbilece/ocak/internal/provider/openrouter"
+	"github.com/sedatbilece/ocak/internal/secret"
 	"github.com/sedatbilece/ocak/internal/tools"
 	"github.com/sedatbilece/ocak/prompts"
 )
@@ -32,12 +34,17 @@ import (
 //	OCAK_EVAL_NUM_CTX   num_ctx to send, default 16384
 //	OCAK_EVAL_VERBOSE   log the arguments of failed tool calls
 //	OCAK_EVAL_TOOLS     tool set, default the local default (config.Default)
+//	OCAK_EVAL_CLOUD_MODEL run against OpenRouter with this model instead (costs credit)
 //
 //	OCAK_OLLAMA_MODEL=huihui_ai/qwen3-abliterated:8b go test ./internal/agent -run Eval -v -timeout 60m
 func TestEvalEditTasks(t *testing.T) {
 	model := os.Getenv("OCAK_OLLAMA_MODEL")
+	side := "local"
+	if m := os.Getenv("OCAK_EVAL_CLOUD_MODEL"); m != "" {
+		model, side = m, "cloud"
+	}
 	if model == "" {
-		t.Skip("set OCAK_OLLAMA_MODEL to run the editing eval against a real Ollama server")
+		t.Skip("set OCAK_OLLAMA_MODEL (or OCAK_EVAL_CLOUD_MODEL for OpenRouter) to run the editing eval")
 	}
 	host := envOr("OCAK_OLLAMA_HOST", "http://127.0.0.1:11434")
 	mode := envOr("OCAK_EVAL_TOOL_MODE", config.ToolModeAuto)
@@ -47,7 +54,11 @@ func TestEvalEditTasks(t *testing.T) {
 	}
 	only := os.Getenv("OCAK_EVAL_ONLY")
 
-	prov := ollama.New(host, model)
+	var prov provider.Provider = ollama.New(host, model)
+	if side == "cloud" {
+		prov = cloudProvider(t, model)
+		mode = config.ToolModeNative
+	}
 	info, err := prov.ModelDetails(context.Background(), model)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +78,7 @@ func TestEvalEditTasks(t *testing.T) {
 	for run := 1; run <= runs; run++ {
 		passed := 0
 		for _, task := range tasks {
-			if runTask(t, prov, model, task, text) {
+			if runTask(t, prov, model, side, task, text) {
 				passed++
 				wins[task.name]++
 			}
@@ -82,13 +93,16 @@ func TestEvalEditTasks(t *testing.T) {
 	}
 	avg := float64(total) / float64(runs)
 	t.Logf("per task:%s\naverage %.1f/%d", b.String(), avg, len(tasks))
+	if side == "cloud" {
+		t.Logf("cloud cost of this eval: $%.4f", evalCost)
+	}
 	if only == "" && avg < 8 {
 		t.Errorf("average %.1f/%d tasks, stage 2 needs >= 8", avg, len(tasks))
 	}
 }
 
 // runTask runs one task in a fresh directory and reports whether its check passed.
-func runTask(t *testing.T, prov provider.Provider, model string, task evalTask, text bool) bool {
+func runTask(t *testing.T, prov provider.Provider, model, side string, task evalTask, text bool) bool {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range task.files {
@@ -97,17 +111,21 @@ func runTask(t *testing.T, prov provider.Provider, model string, task evalTask, 
 		os.WriteFile(p, []byte(content), 0o644)
 	}
 	allow := config.Permissions{Bash: config.PermAllow, Write: config.PermAllow, Edit: config.PermAllow, OutsideWorkdir: config.PermDeny}
-	env := tools.NewEnv(dir, 2000)
+	names, limit := evalTools(), 2000
+	if side == "cloud" {
+		names, limit = config.Default().Cloud.Tools, 10000
+	}
+	env := tools.NewEnv(dir, limit)
 	env.CheckEdits = config.Default().General.CheckAfterEdit
 	ag := &agent.Agent{
 		Provider:  prov,
-		Tools:     tools.Select(evalTools(), false),
+		Tools:     tools.Select(names, false),
 		Known:     tools.All(),
 		Env:       env,
 		Perm:      permission.New(allow),
 		TextTools: text,
 	}
-	sys := prompts.System("local", "build", dir)
+	sys := prompts.System(side, "build", dir)
 	if text {
 		sys += agent.TextToolPrompt(ag.Tools)
 	}
@@ -116,6 +134,10 @@ func runTask(t *testing.T, prov provider.Provider, model string, task evalTask, 
 	req := provider.ChatRequest{
 		Model: model, NumCtx: numCtx, MaxTokens: 2048, Think: &think, KeepAlive: "10m",
 		Messages: []provider.Message{{Role: provider.RoleSystem, Content: sys}, {Role: provider.RoleUser, Content: task.prompt}},
+	}
+	if side == "cloud" {
+		req.NumCtx, req.Think, req.KeepAlive = 0, nil, ""
+		req.MaxTokens, req.Reasoning = 4096, config.Default().Cloud.Reasoning
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
@@ -138,6 +160,7 @@ func runTask(t *testing.T, prov provider.Provider, model string, task evalTask, 
 			calls = append(calls, c)
 		case agent.EventUsage:
 			ctxUsed = ev.Usage.PromptTokens + ev.Usage.CompletionTokens
+			evalCost += ev.Usage.CostUSD
 		case agent.EventTextDelta:
 			reply.WriteString(ev.Text)
 		case agent.EventNote:
@@ -190,4 +213,23 @@ func firstN(s string, n int) string {
 		return s[:n] + "…"
 	}
 	return s
+}
+
+// evalCost sums the cloud cost of an eval run (USD).
+var evalCost float64
+
+// cloudProvider is the OpenRouter provider for a cloud eval. The key comes
+// from OPENROUTER_API_KEY or the file saved with /key; it is never printed.
+func cloudProvider(t *testing.T, model string) provider.Provider {
+	t.Helper()
+	key := os.Getenv(openrouter.KeyEnv)
+	if key == "" {
+		if path, err := config.DefaultPath(); err == nil {
+			key, _ = secret.Load(secret.Path(path))
+		}
+	}
+	if key == "" {
+		t.Fatal("no OpenRouter key: set OPENROUTER_API_KEY or save one with /key")
+	}
+	return openrouter.New(openrouter.Options{Key: key, Model: model, CacheDir: openrouter.DefaultCacheDir()})
 }

@@ -2,7 +2,7 @@
 
 **Küçük yerel modellerle gerçekten çalışan bir terminal kodlama ajanı.**
 
-ocak, Ollama'da çalışan 8–9B'lik modellerle (ve ileride OpenRouter üzerinden bulut modelleriyle) kod okuyan,
+ocak, Ollama'da çalışan 8–9B'lik modellerle ve OpenRouter üzerinden bulut modelleriyle kod okuyan,
 düzenleyen ve komut çalıştıran bir terminal ajanıdır. Go ile yazılır, tek bir `.exe` olarak dağıtılır.
 
 ## Neden ocak?
@@ -40,8 +40,10 @@ ocak bu sorunları baştan hedef alır:
 
 ## Durum
 
-Geliştirme aşamasında (Aşama 5b tamamlandı). Yerel taraf kullanılabilir durumda; bulut tarafı
-(OpenRouter, maliyet ve kredi takibi) **Aşama 6**'da gelecek, o zamana kadar sahte sağlayıcıyla çalışır.
+Geliştirme aşamasında (Aşama 6 tamamlandı). Yerel taraf ve bulut tarafı (OpenRouter) kullanılabilir:
+`Shift+Tab` ile geçilir, `/key` ile API key girilir (Windows hesabına bağlı şifreli saklanır), `/model` ile
+model seçilir (★ favoriler en üstte). Durum çubuğunda istek ve oturum maliyeti, oturum bütçesi, kalan kredi
+ve prompt önbelleği isabeti görünür. Sıradaki: **Aşama 7 — cila** (`/doctor`, oturuma devam, tema, build).
 
 Yol haritası: [docs/PLAN.md § 11](docs/PLAN.md#11-yol-haritası)
 

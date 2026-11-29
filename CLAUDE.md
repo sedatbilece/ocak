@@ -1,6 +1,6 @@
 # ocak — geliştirme notları
 
-Terminal kodlama ajanı; yerel (Ollama) ve bulut (OpenRouter, Aşama 6) modeller. Go, tek `.exe`.
+Terminal kodlama ajanı; yerel (Ollama) ve bulut (OpenRouter) modeller. Go, tek `.exe`.
 Tanıtım için [README.md](README.md), alınan her kararın gerekçesi ve ölçümü için [docs/KARARLAR.md](docs/KARARLAR.md).
 
 ## Kurallar
@@ -16,7 +16,7 @@ Tanıtım için [README.md](README.md), alınan her kararın gerekçesi ve ölç
 ## Derleme ve çalıştırma
 
 ```powershell
-go build -ldflags "-X main.version=0.0.6-stage5" -o bin\ocak.exe .\cmd\ocak
+go build -ldflags "-X main.version=0.0.7-stage6" -o bin\ocak.exe .\cmd\ocak
 .\bin\ocak.exe -init-config   # %APPDATA%\ocak\config.toml
 .\bin\ocak.exe -config .\dev.local.toml -side local
 go test ./...
@@ -33,7 +33,8 @@ go test ./...
 | `internal/agent/` | `loop.go` ajan döngüsü (25 adım, tekrar koruması, hatırlatma/nudge), `context.go` bütçe + compaction + token tahmini, `toolparse.go` text modu ve XML (`<function=…>`) parser |
 | `internal/tools/` | Araçlar. `tools.go` kayıt ve açıklamalar, `fuzzy.go` esnek `edit` eşleşmesi (`replaceIn`, `multiedit` de kullanır), `check.go` düzenleme sonrası kontrol, `jobs.go` arka plan `bash`, `encoding.go` UTF-16/BOM, `leftover.go` yarım yeniden adlandırma uyarısı |
 | `internal/permission/` | İzin kuralları; `readonly.go` onaysız salt-okur `bash` tespiti |
-| `internal/provider/` | Ortak arayüz (`provider.go`), `ollama/` native API istemcisi + VRAM, `fake/` sahte sağlayıcı |
+| `internal/provider/` | Ortak arayüz (`provider.go`), `ollama/` native API istemcisi + VRAM, `openrouter/` OpenAI uyumlu SSE istemcisi (araç çağrısı birleştirme, ID yeniden numaralama, `cache_control`, katalog önbelleği, kredi), `fake/` sahte sağlayıcı |
+| `internal/secret/` | OpenRouter key'i: Windows DPAPI ile şifreli `openrouter.key` (config'in yanında); `/key` yazar |
 | `internal/telemetry/` | `nvidia-smi -lms` ile GPU izleme |
 | `internal/config/` | TOML şeması ve varsayılanlar; `fields.go` = `/settings`, `/set`, `/get`'in tek alan tablosu |
 | `internal/tui/` | bubbletea arayüzü: sohbet, durum çubuğu, `/model` seçici + profil paneli, `/settings`, `/tokens`, taraf geçişi |
@@ -97,8 +98,23 @@ $env:OCAK_LIVE = "1"; go test ./internal/tui -run Live -v -timeout 10m
 | `OCAK_EVAL_VERBOSE` | Başarısız çağrıların argümanlarını ve özetleri yazdır |
 | `OCAK_LIVE`, `OCAK_SPILL_MODEL` | Canlı TUI testi ve taşma testinde kullanılacak model |
 
+## Bulut (OpenRouter) ile ilgili bilinmesi gerekenler
+
+- Key önceliği: `OPENROUTER_API_KEY` → `/key` ile kaydedilen şifreli dosya. Key config'e, loglara, ekrana yazılmaz
+  (yalnız son 4 hane).
+- `cache_control` yalnız `anthropic/` ve `google/gemini` modellerine eklenir (system prompt + son kullanıcı/araç
+  mesajı); diğerleri kendiliğinden önbellekler. Haiku 5.5'te ikinci istek 6.411/6.415 token önbellekten, ~12 kat ucuz.
+- Yönlendirici modeller (`openrouter/auto`) fiyatı `-1` bildirir: `PriceVaries`, "free" değildir.
+- Gerçek API testleri (kredi harcar, sentin altında):
+
+```powershell
+$env:OCAK_OPENROUTER_REAL = "1"; go test ./internal/provider/openrouter -run Real -v
+$env:OCAK_LIVE_CLOUD = "1"; go test ./internal/tui -run LiveCloud -v
+$env:OCAK_EVAL_CLOUD_MODEL = "deepseek/deepseek-v4-flash"; go test ./internal/agent -run Eval -v
+```
+
 ## Açık konular
 
-Güncel liste `docs/KARARLAR.md` → "Açık konular (5b)". Özetle: yarım yeniden adlandırma, Ollama qwen3.5 parser
-hatasının sıklığı, `/help` metnindeki araç listesi eski (yalnız 6 araç sayıyor), kullanıcı `config.toml`'undaki
-`local.tools` listesine yeni araçların elle eklenmesi gerekiyor. Sıradaki aşama: **6 — Cloud (OpenRouter)**.
+Güncel liste `docs/KARARLAR.md` → "Açık konular (5b, güncel)" ve Aşama 6 satırları. Özetle: qwen35-coder `todo`'yu
+kullanmıyor, küçük bağlamda "hepsini oku, sonra düzenle" yeniden okuma döngüsüne giriyor, Ollama qwen3.5 parser
+hatasının sıklığı ölçülmedi. Sıradaki aşama: **7 — Cila**.

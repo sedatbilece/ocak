@@ -15,12 +15,23 @@ var localBuild string
 //go:embed local_plan.md
 var localPlan string
 
+//go:embed cloud_build.md
+var cloudBuild string
+
+//go:embed cloud_plan.md
+var cloudPlan string
+
 // System returns the system prompt for a side ("local"/"cloud") and mode
-// ("build"/"plan"). Cloud prompts arrive in stage 6; until then cloud uses
-// the local text.
+// ("build"/"plan"; bypass uses the build prompt). The cloud prompts are
+// longer: cloud models have no 2,000-token budget.
 func System(side, mode, workdir string) string {
 	text := localBuild
-	if mode == "plan" {
+	switch {
+	case side == "cloud" && mode == "plan":
+		text = cloudPlan
+	case side == "cloud":
+		text = cloudBuild
+	case mode == "plan":
 		text = localPlan
 	}
 	shell := "sh"

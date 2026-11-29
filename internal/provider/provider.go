@@ -34,9 +34,12 @@ type ModelInfo struct {
 	Quantization string
 	Arch         ArchInfo
 
-	// Cloud only, USD per 1M tokens.
+	// Cloud only, USD per 1M tokens. PriceVaries marks router models
+	// (openrouter/auto) whose price depends on the model they pick; their
+	// prices are 0 but they are not free.
 	PricePromptPerM     float64
 	PriceCompletionPerM float64
+	PriceVaries         bool
 }
 
 // ArchInfo holds the architecture numbers needed to estimate KV-cache size.
@@ -120,6 +123,11 @@ type ChatRequest struct {
 	Think       *bool
 	NumCtx      int    // Ollama only
 	KeepAlive   string // Ollama only
+	// Reasoning is the cloud reasoning effort: "off", "low", "medium",
+	// "high" or "" (provider default). Sent only to models that support it.
+	Reasoning string
+	// Fallbacks are models tried in order when Model fails (OpenRouter only).
+	Fallbacks []string
 }
 
 // EventKind identifies a ChatEvent.

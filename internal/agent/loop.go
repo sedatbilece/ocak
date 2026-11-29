@@ -177,7 +177,7 @@ func (a *Agent) loop(ctx context.Context, req provider.ChatRequest, out chan<- E
 			if rep != nil {
 				req = r
 				hist := append([]provider.Message(nil), req.Messages[1:]...)
-				if !t.send(Event{Kind: EventCompacted, Text: rep.String(), History: hist}) {
+				if !t.send(Event{Kind: EventCompacted, Text: rep.String(), History: hist, Usage: rep.SummaryUsage}) {
 					return
 				}
 			}

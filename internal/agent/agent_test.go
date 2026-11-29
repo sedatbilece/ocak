@@ -212,12 +212,12 @@ func TestStepLimit(t *testing.T) {
 
 func TestUnknownToolAndBashDeny(t *testing.T) {
 	s := newSetup(t,
-		fake.Step{Calls: []provider.ToolCall{call("webfetch", map[string]any{"url": "x"})}},
+		fake.Step{Calls: []provider.ToolCall{call("teleport", map[string]any{"to": "x"})}},
 		fake.Step{Calls: []provider.ToolCall{call("bash", map[string]any{"command": "rm -rf /"})}},
 	)
 	s.ag.Perm = permission.New(config.Permissions{Bash: config.PermAsk, BashDeny: []string{"rm -rf /"}})
 	msgs := messages(runTurn(t, s))
-	if !strings.Contains(msgs[1].Content, `unknown tool "webfetch"`) || !strings.Contains(msgs[3].Content, "blocked pattern") {
+	if !strings.Contains(msgs[1].Content, `unknown tool "teleport"`) || !strings.Contains(msgs[3].Content, "blocked pattern") {
 		t.Fatalf("messages: %q / %q", msgs[1].Content, msgs[3].Content)
 	}
 }

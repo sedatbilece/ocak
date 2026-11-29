@@ -17,6 +17,17 @@ import (
 // cloudToolOutputLimit is the cloud side's tool output budget (PLAN.md 4.1).
 const cloudToolOutputLimit = 10000
 
+// cloudCompactAt is the cloud side's compaction threshold (PLAN.md 4.1).
+const cloudCompactAt = 0.85
+
+// sideTools is the configured tool list of the current side.
+func (m Model) sideTools() []string {
+	if m.cfg.General.Side == config.SideCloud {
+		return m.cfg.Cloud.Tools
+	}
+	return m.cfg.Local.Tools
+}
+
 // newAgent builds the agent for one turn from the current side, mode and model.
 func (m *Model) newAgent() *agent.Agent {
 	plan := m.cfg.General.Mode == config.ModePlan
@@ -27,13 +38,23 @@ func (m *Model) newAgent() *agent.Agent {
 	m.env.OutputLimit = limit
 	m.env.CheckEdits = m.cfg.General.CheckAfterEdit
 	var cm *agent.ContextManager
-	if m.cfg.General.Side == config.SideLocal {
-		// The cloud side gets its own budget rules in stage 6.
+	switch {
+	case m.cfg.General.Side == config.SideLocal:
 		cm = m.ctxm
 		cm.Provider = m.prov
 		cm.NumCtx = m.effectiveNumCtx()
 		cm.NumPredict = m.cfg.LocalRequestParams().NumPredict
 		cm.CompactAt = m.cfg.Local.CompactAt
+	case m.modelInfo.ContextLength > 0:
+		// Cloud: its own manager (own calibration), sized by the model's
+		// context from the catalog; an unknown context means no management.
+		cm = m.ctxCloud
+		cm.Provider = m.prov
+		cm.NumCtx = m.modelInfo.ContextLength
+		cm.NumPredict = m.cfg.Cloud.MaxTokens
+		cm.CompactAt = cloudCompactAt
+	}
+	if cm != nil {
 		cm.Todos = m.env.TodoText
 	}
 	return &agent.Agent{
@@ -75,6 +96,17 @@ func (m *Model) submit() (Model, tea.Cmd) {
 	}
 	if m.streaming {
 		m.addEntry(entryNote, "a reply is still streaming; press Esc to stop it first")
+		return *m, nil
+	}
+	if m.compacting {
+		m.addEntry(entryNote, "the cloud model is still compacting the conversation for the local side; wait a moment")
+		return *m, nil
+	}
+	if m.cfg.General.Side == config.SideCloud && m.overBudget() {
+		// Keep the message aside so /budget can be typed; it comes back after.
+		m.heldMessage = text
+		m.ta.Reset()
+		m.addEntry(entryWarning, "not sent — "+m.budgetMessage())
 		return *m, nil
 	}
 	m.ta.Reset()
@@ -122,8 +154,19 @@ func (m *Model) handleStream(msg streamEventMsg) (Model, tea.Cmd) {
 			m.ctxUsed = ev.Usage.PromptTokens + ev.Usage.CompletionTokens
 			m.tokPerSec = ev.Usage.TokensPerSecond()
 			if ev.Usage.StopReason == "length" {
-				m.addEntry(entryNote, fmt.Sprintf("reply cut off at the output limit (%d tokens, num_predict)",
-					ev.Usage.CompletionTokens))
+				limit := "num_predict"
+				if m.cfg.General.Side == config.SideCloud {
+					limit = "cloud.max_tokens"
+				}
+				m.addEntry(entryNote, fmt.Sprintf("reply cut off at the output limit (%d tokens, %s)",
+					ev.Usage.CompletionTokens, limit))
+			}
+			if m.cfg.General.Side == config.SideCloud && m.addCost(*ev.Usage) {
+				// PLAN.md C3: the agent stops when the session budget is spent.
+				m.stopStream("")
+				m.addEntry(entryWarning, m.budgetMessage())
+				m.refresh(true)
+				return *m, fetchStatus(m.prov)
 			}
 		}
 	case agent.EventError:
@@ -133,6 +176,9 @@ func (m *Model) handleStream(msg streamEventMsg) (Model, tea.Cmd) {
 	case agent.EventWarning:
 		m.addEntry(entryWarning, ev.Text)
 	case agent.EventCompacted:
+		if ev.Usage != nil && m.cfg.General.Side == config.SideCloud {
+			m.addCost(*ev.Usage) // the summary request is paid too
+		}
 		m.history = ev.History
 		m.addEntry(entryNote, "── "+ev.Text+" ──\nThe conversation above stays on screen; the model sees the summary instead.")
 	}

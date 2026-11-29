@@ -30,6 +30,15 @@ type statusInfo struct {
 	GPUNote    string              // why GPU is nil: "off", "n/a", an error
 	GPUFrac    float64             // model share in VRAM, 0..1; -1 unknown
 	ModelBytes int64               // model size in memory (Ollama)
+
+	// Cloud side (stage 6).
+	LastCost    float64 // USD, last request
+	SessionCost float64 // USD, this session
+	Budget      float64 // session limit, 0 = none
+	Credit      float64 // remaining USD
+	CreditKnown bool
+	CacheFrac   float64 // cached share of the last prompt; -1 unknown
+	Requests    int     // cloud requests this session
 }
 
 // statusHeight is the number of lines the status bar takes.
@@ -118,6 +127,9 @@ func renderMainLine(s statusInfo, width int) string {
 	if s.Streaming {
 		right += styleStatusMuted.Render(" streaming… ")
 	}
+	if !local {
+		right += renderCost(s)
+	}
 	if s.TokPerSec > 0 && !local { // local shows speed on the GPU line
 		right += styleStatus.Render(fmt.Sprintf(" %.0f tok/s ", s.TokPerSec))
 	}
@@ -143,6 +155,32 @@ func renderMainLine(s statusInfo, width int) string {
 	}
 	line := left + ctx + styleStatus.Render(strings.Repeat(" ", gap)) + right
 	return lipgloss.NewStyle().MaxWidth(width).Render(line)
+}
+
+// renderCost is the cloud side's cost block (PLAN.md 7.2):
+// "req $0.012 · session $0.384/$2.00 · credit $18.62 · cache 72%".
+func renderCost(s statusInfo) string {
+	sep := styleStatusMuted.Render(" · ")
+	var parts []string
+	if s.Requests > 0 {
+		parts = append(parts, styleStatusMuted.Render("req ")+styleStatus.Render(formatUSD(s.LastCost)))
+	}
+	session := formatUSD(s.SessionCost)
+	style := styleStatus
+	if s.Budget > 0 {
+		session += "/" + formatUSD(s.Budget)
+		if r := s.SessionCost / s.Budget; r >= 0.8 {
+			style = lipgloss.NewStyle().Background(colBarBack).Foreground(levelColor(r))
+		}
+	}
+	parts = append(parts, styleStatusMuted.Render("session ")+style.Render(session))
+	if s.CreditKnown {
+		parts = append(parts, styleStatusMuted.Render("credit ")+styleStatus.Render(formatUSD(s.Credit)))
+	}
+	if s.CacheFrac >= 0 && s.Requests > 0 {
+		parts = append(parts, styleStatusMuted.Render("cache ")+styleStatus.Render(fmt.Sprintf("%d%%", int(s.CacheFrac*100+0.5))))
+	}
+	return styleStatus.Render(" ") + strings.Join(parts, sep) + styleStatus.Render(" ")
 }
 
 // renderGPULine is the local side's second line, e.g.

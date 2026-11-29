@@ -94,6 +94,9 @@ type Cloud struct {
 	Reasoning      string   `toml:"reasoning"`
 	MaxSessionUSD  float64  `toml:"max_session_usd"`
 	FallbackModels []string `toml:"fallback_models"`
+	// FavoriteModels are starred in the cloud /model picker (Ctrl+F) and
+	// listed first.
+	FavoriteModels []string `toml:"favorite_models"`
 	Tools          []string `toml:"tools"`
 }
 

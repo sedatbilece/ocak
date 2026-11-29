@@ -20,3 +20,17 @@ func TestLocalPromptBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestCloudPrompts(t *testing.T) {
+	build := System("cloud", "build", `C:\work`)
+	plan := System("cloud", "plan", `C:\work`)
+	bypass := System("cloud", "bypass", `C:\work`)
+	for name, p := range map[string]string{"build": build, "plan": plan} {
+		if strings.Contains(p, "{{") || !strings.Contains(p, `C:\work`) {
+			t.Errorf("cloud %s: placeholders not replaced", name)
+		}
+	}
+	if build == System("local", "build", `C:\work`) || !strings.Contains(plan, "PLAN mode") || bypass != build {
+		t.Error("cloud prompts not selected by side and mode")
+	}
+}

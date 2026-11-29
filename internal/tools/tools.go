@@ -165,7 +165,7 @@ func (e *Env) Truncate(out, hint string) string {
 
 // All returns every implemented tool, keyed by name.
 func All() map[string]Tool {
-	ts := []Tool{readTool{}, writeTool{}, editTool{}, bashTool{}, grepTool{}, globTool{}, todoTool{}, multiEditTool{}, lsTool{}, symbolsTool{}}
+	ts := []Tool{readTool{}, writeTool{}, editTool{}, bashTool{}, grepTool{}, globTool{}, todoTool{}, multiEditTool{}, lsTool{}, symbolsTool{}, webfetchTool{}}
 	m := make(map[string]Tool, len(ts))
 	for _, t := range ts {
 		m[t.Name()] = t
@@ -193,7 +193,7 @@ func Select(names []string, readOnly bool) []Tool {
 }
 
 func order(name string) int {
-	for i, n := range []string{"read", "ls", "symbols", "grep", "glob", "edit", "multiedit", "write", "bash", "todo"} {
+	for i, n := range []string{"read", "ls", "symbols", "grep", "glob", "edit", "multiedit", "write", "bash", "webfetch", "todo"} {
 		if n == name {
 			return i
 		}
