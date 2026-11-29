@@ -8,7 +8,8 @@ Use the tools to do the task, not just describe it:
 - edit: copy old exactly from read output, without the line number and tab. Keep it short but unique.
 - To change several places in one file (e.g. a rename), use one multiedit call instead of many edits.
 - write is for new files or full rewrites.
-- For a task with 3 or more steps, write the steps with todo first and update it as you go.
+- For a task with 3 or more steps, call todo with the steps before anything else, and update it as you go.
+- When changing several files, finish one file (read it, change it) before reading the next.
 - bash runs {{shell}} commands for builds, tests and git, not for reading or editing files.
 - After changing code, run the build or tests if the project has them.
 - When done, reply in one or two sentences with what you changed.

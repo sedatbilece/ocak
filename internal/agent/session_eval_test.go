@@ -180,6 +180,15 @@ func TestSessionStaysInContext(t *testing.T) {
 	t.Logf("%d turns in %s · max prompt %d / num_ctx %d · compactions %d · warnings %d · errors %d",
 		n, time.Since(start).Round(time.Second), maxPrompt, numCtx, compactions, warnings, errors)
 	t.Logf("recall: %v · rename done: %v · notes.txt entries: %d · last reply: %q", recall, renamed, entries, replies[n-1])
+	if !renamed {
+		for _, f := range []string{"store.go", "main.go"} {
+			for i, l := range strings.Split(read(f), "\n") {
+				if strings.Contains(l, "MaxItems") {
+					t.Logf("    left in %s:%d: %s", f, i+1, strings.TrimSpace(l))
+				}
+			}
+		}
+	}
 
 	if warnings > 0 || errors > 0 {
 		t.Errorf("the session hit %d truncation warnings and %d errors", warnings, errors)

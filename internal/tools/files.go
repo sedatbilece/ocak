@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -301,12 +302,27 @@ func replaceIn(text, old, repl string, all bool, rel string) (string, *Result) {
 	case count == 0:
 		return fail(errorf("old text not found in %s. Read the file and copy the lines to change exactly, without line numbers.", rel))
 	case count > 1 && !all:
-		return fail(errorf("old text appears %d times in %s. Include more surrounding lines to make it unique, or set all=true.", count, rel))
+		return fail(errorf("%s", manyMatches(old, repl, count, rel)))
 	}
 	if all {
 		return strings.ReplaceAll(text, old, repl), nil
 	}
 	return strings.Replace(text, old, repl, 1), nil
+}
+
+// manyMatches explains an ambiguous old. A short single-line old (usually a
+// name being renamed) gets the exact edit to send, since small models read
+// "set all=true" and then send the same call again.
+func manyMatches(old, repl string, count int, rel string) string {
+	if !strings.Contains(old, "\n") && len(old) <= 60 && !strings.Contains(repl, "\n") && len(repl) <= 60 {
+		o, _ := json.Marshal(old)
+		n, _ := json.Marshal(repl)
+		return fmt.Sprintf("old text appears %d times in %s. To change all of them (e.g. a rename), send this one edit: "+
+			`{"old": %s, "new": %s, "all": true}. To change only one, include more surrounding lines to make it unique.`,
+			count, rel, o, n)
+	}
+	return fmt.Sprintf("old text appears %d times in %s. Include more surrounding lines to make it unique, "+
+		`or add "all": true to change every one.`, count, rel)
 }
 
 func (t editTool) Preview(env *Env, args map[string]any) string {

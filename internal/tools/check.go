@@ -96,13 +96,19 @@ func runCheck(ctx context.Context, dir, prog string, args ...string) (out string
 }
 
 // checkGo runs go vet on the file's package (it type-checks, so it catches
-// compile errors), or gofmt -e outside a module. Paths in the output are
-// made relative to the working directory.
+// compile errors such as a half-done rename). Outside a module it vets the
+// folder's .go files as a file list; if they import packages that cannot be
+// found without a module, it falls back to gofmt -e (syntax only). Paths in
+// the output are made relative to the working directory.
 func checkGo(ctx context.Context, env *Env, path string) (string, string, bool) {
 	dir := filepath.Dir(path)
-	if moduleRoot(dir) != "" {
-		out, failed, ok := runCheck(ctx, dir, "go", "vet", ".")
-		if ok {
+	args := []string{"vet", "."}
+	if moduleRoot(dir) == "" {
+		args = append([]string{"vet"}, goFiles(dir)...)
+	}
+	if len(args) > 1 {
+		out, failed, ok := runCheck(ctx, dir, "go", args...)
+		if ok && !(failed && args[1] != "." && missingImport(out)) {
 			if !failed {
 				return "go vet", "", true
 			}
@@ -117,6 +123,29 @@ func checkGo(ctx context.Context, env *Env, path string) (string, string, bool) 
 		return "gofmt", "", true // -l may print the name of an unformatted file: not an error
 	}
 	return "gofmt", cleanGoOutput(env, dir, out), true
+}
+
+// goFiles lists the non-test .go files directly in dir, by name.
+func goFiles(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		n := e.Name()
+		if !e.IsDir() && strings.HasSuffix(n, ".go") && !strings.HasSuffix(n, "_test.go") {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// missingImport reports go output that failed only because an import cannot
+// be resolved without a module (not a problem the edit caused).
+func missingImport(out string) bool {
+	return strings.Contains(out, "is not in std") || strings.Contains(out, "cannot find package") ||
+		strings.Contains(out, "no required module provides package") || strings.Contains(out, "go.mod file not found")
 }
 
 // cleanGoOutput drops go's "# package" headers and makes paths relative to

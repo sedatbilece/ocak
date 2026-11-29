@@ -156,11 +156,11 @@ Dikkat edilecekler:
 
 | | Durum | Gerçek modelle görülen |
 |---|---|---|
-| A `todo` | Var; compaction'da liste aynen korunuyor | Eval ve oturum testinde kullanılmadı (görevler kısa); uzun işte denenmedi |
+| A `todo` | Var; compaction'da liste aynen korunuyor | Uzun 6 dosyalı görevde bile (`TestEvalTodoLongTask`, 7 koşu) model hiç çağırmadı |
 | B `multiedit` | Var; ham tab'lı JSON metni onarılıyor | Yeniden adlandırmada kullanıldı; bir kez Ollama parser hatası (şüpheli, kanıtlanmadı) |
 | C `ls` | Var | Model "dosyaları listele"de kendiliğinden kullandı |
 | D `symbols` | Var | Model tanım ararken kendiliğinden kullandı |
-| E Düzenleme sonrası kontrol | Var (`general.check_after_edit`) | `go.mod`'suz projede yalnız sözdizimi bakılıyor; yarım yeniden adlandırmayı yakalayamadı |
+| E Düzenleme sonrası kontrol | Var (`general.check_after_edit`) | `go.mod`'suz projede de `go vet` (dosya listesiyle); yarım yeniden adlandırmada "undefined" hatası modele gidiyor ve çoğu koşuda düzeltiyor |
 | F Arka plan `bash` | Var (`background`/`job`/`stop`) | Birim testinde gerçek sunucu başlatıp kapatıldı; modelle denenmedi |
 
 Bütçe: araç açıklamaları ~594/600 (test tahmini), gerçek "merhaba" isteği 1.614/2.000 token.

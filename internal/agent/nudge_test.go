@@ -13,11 +13,17 @@ func TestAnnouncesAction(t *testing.T) {
 		"I will now update the file:",
 		"I'll fix the typo",
 		"Now I change the constant.",
+		// From the 32-turn session test: the turn ended here, rename half done.
+		"I need to set all=true for the store.go edit to replace all occurrences of MaxItems.",
+		"I still need to update main.go.",
+		"Let me fix the typo in greet.go.",
 	}
 	no := []string{
 		"I changed MaxUsers to 50 in config.go.",
 		"Let me know if you need anything else!",
 		"Done. The greeting now says Hello.",
+		"I need to know which file you mean?",
+		"Which port do I need to use?",
 		"",
 	}
 	for _, s := range yes {

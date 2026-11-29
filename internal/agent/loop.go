@@ -31,8 +31,10 @@ const announcedNudge = "You said what you would do but made no tool call, so not
 	"Make the tool call now, or say that the task is finished."
 
 // announceRe matches a reply that ends by announcing an action
-// ("Let me fix that.", "I will now update the file:").
-var announceRe = regexp.MustCompile(`(?i)\b(let me|i will|i'll|i am going to|i'm going to|now i)\b[^.!?\n]*[.:!]?\s*$`)
+// ("Let me fix that.", "I will now update the file:", "I need to edit
+// store.go."). A dot followed by a non-space (store.go, all=true) does not
+// end the sentence.
+var announceRe = regexp.MustCompile(`(?i)\b(let me|i will|i'll|i am going to|i'm going to|now i|i need to|i have to|i still need to)\b(?:[^.!?\n]|\.\S)*[.:!]?\s*$`)
 
 // AnnouncesAction reports whether text ends by announcing an action.
 func AnnouncesAction(text string) bool {

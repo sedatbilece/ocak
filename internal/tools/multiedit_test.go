@@ -52,6 +52,25 @@ func TestMultiEditAllOrNothing(t *testing.T) {
 	}
 }
 
+func TestAmbiguousEditShowsTheCallToSend(t *testing.T) {
+	// Run 4 of the session test: a rename sent without all, among other
+	// edits, rejected again and again. The error now names the exact edit.
+	env := newEnv(t)
+	writeFile(t, env, "main.go", goSrc)
+	r := run(t, env, "multiedit", map[string]any{"path": "main.go", "edits": edits("return 1", "return 2", "oldName", "newName")})
+	want := `edit 2 of 2: old text appears 2 times in main.go. To change all of them (e.g. a rename), send this one edit: ` +
+		`{"old": "oldName", "new": "newName", "all": true}.`
+	if !r.IsError || !strings.Contains(r.Output, want) {
+		t.Errorf("output:\n%s\nwant it to contain:\n%s", r.Output, want)
+	}
+	// Long or multi-line old text: the generic advice.
+	writeFile(t, env, "b.txt", "a\nb\na\nb\n")
+	r = run(t, env, "edit", map[string]any{"path": "b.txt", "old": "a\nb", "new": "c"})
+	if !strings.Contains(r.Output, `Include more surrounding lines to make it unique, or add "all": true`) {
+		t.Errorf("multi-line: %q", r.Output)
+	}
+}
+
 func TestMultiEditSeesEarlierEdits(t *testing.T) {
 	// The second edit matches text the first one produced.
 	env := newEnv(t)
