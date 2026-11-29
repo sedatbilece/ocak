@@ -50,7 +50,8 @@ native çağrıları bozuyor (qwen3 8B → `text`), bazılarında text modu Olla
 (bağlam / çıktı sınırı / thinking / araç çağrı modu). Değiştirilen değerler `[models."<ad>"]` profiline kaydedilir;
 hiçbir şey değiştirmeden Enter mevcut ayarları korur. `/model <ad>` listeyi açmadan seçer.
 
-Kısayollar: `Enter` gönder, `Alt+Enter` yeni satır, `Esc` cevabı durdur, `Tab` build/plan,
+Kısayollar: `Enter` gönder, `Alt+Enter` yeni satır, `Esc` cevabı durdur, `Tab` build → plan → bypass
+(bypass: araçlar onay sormaz, yasak kuralları geçerli),
 `Shift+Tab` local/cloud, `/help` komut listesi.
 `general.provider = "fake"` ayarı her iki tarafta da sahte sağlayıcıyı kullanır (Ollama gerekmez).
 

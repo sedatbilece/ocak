@@ -31,7 +31,7 @@ const helpText = `Commands
   /settings         edit all settings in tabs (saved to config)
   /set [key value]  list settings, or change one: /set local.num_ctx 24K
   /get <key>        show one setting and what it does
-  /mode build|plan  switch agent mode (Tab)
+  /mode build|plan|bypass  switch agent mode (Tab cycles)
   /side local|cloud switch side (Shift+Tab)
   /quit             exit (Ctrl+C)
 
@@ -43,7 +43,9 @@ Keys
 
 Tools
   build mode: read, grep, glob, edit, write, bash   plan mode: read, grep, glob
-  edit, write and bash ask first: [y] yes  [n] no  [a] always (this session)
+  bypass mode: like build, but nothing asks for approval (deny rules still apply)
+  edit, write and bash ask first (read-only commands such as ls, git status do not):
+  [y] yes  [n] no  [a] always (this session)
   [esc] no, and stop. Policies are in [permissions] in the config.
 
 The cloud side still uses the fake provider until stage 6.`

@@ -115,6 +115,9 @@ type Agent struct {
 	TextTools bool
 	// PlanMode only explains refusals; Tools must already be read-only.
 	PlanMode bool
+	// Bypass runs calls that would ask without asking. Deny decisions
+	// (bash_deny, outside the working directory, a tool set to deny) stand.
+	Bypass   bool
 	MaxSteps int
 	// Ctx keeps the prompt inside the context window; nil disables it.
 	Ctx *ContextManager
@@ -318,6 +321,9 @@ func (a *Agent) runCall(t *turn, call provider.ToolCall) (res tools.Result, end 
 	}
 
 	decision, reason := a.Perm.Check(tl, a.Env, call.Arguments)
+	if decision == permission.Ask && a.Bypass {
+		decision = permission.Allow
+	}
 	switch decision {
 	case permission.Deny:
 		return a.fail(t, call, desc, "not allowed: "+reason+"."), false

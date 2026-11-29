@@ -43,6 +43,7 @@ func (m *Model) newAgent() *agent.Agent {
 		Perm:      m.perm,
 		TextTools: m.useTextTools(),
 		PlanMode:  plan,
+		Bypass:    m.cfg.General.Mode == config.ModeBypass,
 	}
 }
 

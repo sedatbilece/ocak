@@ -224,7 +224,7 @@ func Fields() []Field {
 		[]string{string(SideLocal), string(SideCloud)}, func(c *Config) *string { return (*string)(&c.General.Side) })
 	sideField.StartupOnly = true
 	modeField := enumField("General", "general.mode", "Default mode", "mode at startup; Tab switches now",
-		[]string{string(ModeBuild), string(ModePlan)}, func(c *Config) *string { return (*string)(&c.General.Mode) })
+		[]string{string(ModeBuild), string(ModePlan), string(ModeBypass)}, func(c *Config) *string { return (*string)(&c.General.Mode) })
 	modeField.StartupOnly = true
 	providerField := enumField("General", "general.provider", "Provider", "empty: real providers · fake: demo, no model",
 		[]string{"", "fake"}, func(c *Config) *string { return &c.General.Provider })
@@ -279,6 +279,8 @@ func Fields() []Field {
 			func(c *Config) *[]string { return &c.Permissions.BashDeny }),
 
 		permField("permissions.bash", "bash", "run shell commands", func(c *Config) *Permission { return &c.Permissions.Bash }),
+		boolField("Permissions", "permissions.bash_read_only", "Read-only bash", "run read-only commands (ls, git status …) inside the project without asking",
+			func(c *Config) *bool { return &c.Permissions.BashReadOnly }),
 		permField("permissions.write", "write", "create or overwrite files", func(c *Config) *Permission { return &c.Permissions.Write }),
 		permField("permissions.edit", "edit", "change files", func(c *Config) *Permission { return &c.Permissions.Edit }),
 		permField("permissions.outside_workdir", "Outside workdir", "writing outside the working directory",

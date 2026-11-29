@@ -202,8 +202,9 @@ Geçiş: `Shift+Tab` (ya da `/side local|cloud`). Ayrıntılar aşağıda (4.3).
 |---|---|---|
 | `build` | Varsayılan, dosya düzenler ve komut çalıştırır | Tam set (izinlere tabi) |
 | `plan` | Yalnızca okur ve plan yazar | read, grep, glob, ls |
+| `bypass` | build gibi, ama hiçbir araç onay sormaz (yasak kuralları geçerli) | Tam set |
 
-Mod değişimi: `Tab`. Modlar config'ten eklenebilir (ör. `review` modu = plan + özel prompt).
+Mod değişimi: `Tab` (build → plan → bypass). Modlar config'ten eklenebilir (ör. `review` modu = plan + özel prompt).
 
 ### 4.3. Taraf geçişi (local ↔ cloud)
 

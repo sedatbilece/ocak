@@ -121,7 +121,12 @@ func renderMainLine(s statusInfo, width int) string {
 	if s.TokPerSec > 0 && !local { // local shows speed on the GPU line
 		right += styleStatus.Render(fmt.Sprintf(" %.0f tok/s ", s.TokPerSec))
 	}
-	right += styleStatusMuted.Render(" " + string(s.Mode) + " ")
+	if s.Mode == config.ModeBypass {
+		// Impossible to miss: nothing asks for approval in this mode.
+		right += lipgloss.NewStyle().Background(colDanger).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Render(" BYPASS ")
+	} else {
+		right += styleStatusMuted.Render(" " + string(s.Mode) + " ")
+	}
 
 	gap := width - lipgloss.Width(left) - lipgloss.Width(ctx) - lipgloss.Width(right)
 	if gap < 1 {

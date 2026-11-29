@@ -367,11 +367,14 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 			m.addEntry(entryError, "usage: /side local|cloud")
 		}
 	case "mode":
-		if len(c.Args) == 1 && (c.Args[0] == "build" || c.Args[0] == "plan") {
-			m.cfg.General.Mode = config.Mode(c.Args[0])
-			m.addEntry(entryNote, "mode: "+c.Args[0])
-		} else {
-			m.addEntry(entryError, "usage: /mode build|plan")
+		switch mode := config.Mode(strings.ToLower(strings.Join(c.Args, ""))); mode {
+		case config.ModeBuild, config.ModePlan:
+			m.setMode(mode)
+			m.addEntry(entryNote, "mode: "+string(mode))
+		case config.ModeBypass:
+			m.setMode(mode)
+		default:
+			m.addEntry(entryError, "usage: /mode build|plan|bypass")
 		}
 	case "model", "models":
 		return m.runModelCommand(c.Args)
@@ -389,11 +392,25 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 	return *m, nil
 }
 
+// toggleMode cycles build → plan → bypass → build (Tab).
 func (m *Model) toggleMode() {
-	if m.cfg.General.Mode == config.ModeBuild {
-		m.cfg.General.Mode = config.ModePlan
-	} else {
-		m.cfg.General.Mode = config.ModeBuild
+	switch m.cfg.General.Mode {
+	case config.ModeBuild:
+		m.setMode(config.ModePlan)
+	case config.ModePlan:
+		m.setMode(config.ModeBypass)
+	default:
+		m.setMode(config.ModeBuild)
+	}
+}
+
+// setMode switches the agent mode. Entering bypass leaves a visible note,
+// since nothing asks for approval from then on.
+func (m *Model) setMode(mode config.Mode) {
+	m.cfg.General.Mode = mode
+	if mode == config.ModeBypass {
+		m.addEntry(entryWarning, "bypass mode: tools run without asking for approval. "+
+			"Rules set to deny (bash_deny, writing outside the project) still apply. Tab leaves bypass.")
 	}
 }
 

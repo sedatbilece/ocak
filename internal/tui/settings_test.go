@@ -167,7 +167,7 @@ func TestSettingsScreenEditAndSave(t *testing.T) {
 	if config.Tabs[m.settings.tab] != "Permissions" {
 		t.Fatalf("tab = %s", config.Tabs[m.settings.tab])
 	}
-	m = pressAll(m, keyOf(tea.KeyDown), keyOf(tea.KeyDown), keyOf(tea.KeyRight))
+	m = pressAll(m, keyOf(tea.KeyDown), keyOf(tea.KeyDown), keyOf(tea.KeyDown), keyOf(tea.KeyRight)) // bash, read-only bash, write, edit
 
 	next, cmd := m.Update(keyOf(tea.KeyCtrlS))
 	m = runAll(t, next.(Model), cmd)

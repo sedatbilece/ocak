@@ -25,6 +25,9 @@ type Mode string
 const (
 	ModeBuild Mode = "build"
 	ModePlan  Mode = "plan"
+	// ModeBypass is build mode without permission questions. Explicit deny
+	// rules (bash_deny, outside_workdir = deny, a tool set to deny) still apply.
+	ModeBypass Mode = "bypass"
 )
 
 // Tool modes for local.tool_mode.
@@ -98,6 +101,9 @@ type Permissions struct {
 	Edit           Permission `toml:"edit"`
 	OutsideWorkdir Permission `toml:"outside_workdir"`
 	BashDeny       []string   `toml:"bash_deny"`
+	// BashReadOnly runs read-only commands (Get-ChildItem, git status …)
+	// without asking when bash is "ask" and they stay in the working directory.
+	BashReadOnly bool `toml:"bash_read_only"`
 }
 
 // ModelProfile overrides settings for one model. Zero values mean "inherit".
@@ -147,6 +153,7 @@ func Default() Config {
 			Write:          PermAsk,
 			Edit:           PermAsk,
 			OutsideWorkdir: PermDeny,
+			BashReadOnly:   true,
 		},
 		Models: map[string]ModelProfile{},
 	}
@@ -219,9 +226,9 @@ func (c Config) Validate() error {
 		add("general.side must be %q or %q, got %q", SideLocal, SideCloud, c.General.Side)
 	}
 	switch c.General.Mode {
-	case ModeBuild, ModePlan:
+	case ModeBuild, ModePlan, ModeBypass:
 	default:
-		add("general.mode must be %q or %q, got %q", ModeBuild, ModePlan, c.General.Mode)
+		add("general.mode must be %q, %q or %q, got %q", ModeBuild, ModePlan, ModeBypass, c.General.Mode)
 	}
 	switch c.General.Provider {
 	case "", "fake":

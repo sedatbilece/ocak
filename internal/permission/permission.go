@@ -64,6 +64,11 @@ func (c *Checker) Check(t tools.Tool, env *tools.Env, args map[string]any) (Deci
 				return Deny, fmt.Sprintf("the command matches the blocked pattern %q (permissions.bash_deny)", bad)
 			}
 		}
+		raw := fmt.Sprint(args["command"])
+		if c.cfg.Bash == config.PermAsk && c.cfg.BashReadOnly && IsReadOnlyCommand(raw) &&
+			readsOnlyInside(raw, func(p string) (bool, bool) { return env.Inside(env.Resolve(p)), true }) {
+			return Allow, "" // only reads inside the working directory
+		}
 		return c.policy(name, c.cfg.Bash, "")
 	}
 
