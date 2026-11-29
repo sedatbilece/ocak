@@ -50,6 +50,10 @@ type ContextManager struct {
 	CompactAt   float64 // compact above this share of NumCtx
 	KeepTurns   int
 	KeepResults int
+	// Todos returns the model's current step list (todo tool). When
+	// compaction removes the newest todo result, the list is attached to the
+	// summary as it is, so the remaining steps are never paraphrased away.
+	Todos func() string
 
 	mu      sync.Mutex
 	factor  float64
@@ -336,6 +340,10 @@ func (c *ContextManager) Prepare(ctx context.Context, req provider.ChatRequest) 
 		}
 	}
 
+	if c.Todos != nil {
+		msgs = attachTodos(msgs, c.Todos())
+	}
+
 	// 3. Still over the hard budget (one huge turn): keep only the newest
 	// tool output in full, then shorten the largest messages.
 	if size() > c.Budget() {
@@ -407,8 +415,14 @@ func turnStarts(msgs []provider.Message) []int {
 // one-line note. It returns the new slice and how many were shortened.
 func shrinkToolOutputs(msgs []provider.Message, keep int) ([]provider.Message, int) {
 	var idx []int
+	lastTodo := -1 // the current step list is small and must stay readable
 	for i, m := range msgs {
-		if isToolResult(m) && !strings.Contains(m.Content, removedNote) {
+		if isTodoResult(m) {
+			lastTodo = i
+		}
+	}
+	for i, m := range msgs {
+		if isToolResult(m) && i != lastTodo && !strings.Contains(m.Content, removedNote) {
 			idx = append(idx, i)
 		}
 	}
@@ -509,7 +523,7 @@ func renderTranscript(msgs []provider.Message, maxChars int) string {
 		var s string
 		switch {
 		case m.Synthetic && strings.HasPrefix(m.Content, SummaryPrefix):
-			s = "Earlier summary:\n" + strings.TrimPrefix(m.Content, SummaryPrefix+"\n")
+			s = "Earlier summary:\n" + strings.TrimPrefix(stripTodos(m.Content), SummaryPrefix+"\n")
 		case isToolResult(m):
 			s = "Tool result: " + clip(m.Content, 300)
 		case m.Role == provider.RoleUser && m.Synthetic:
@@ -571,4 +585,57 @@ func touchedFiles(msgs []provider.Message) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// todoHeader starts the step list attached to a summary.
+const todoHeader = "[Your current todo list, unchanged; keep working through it]"
+
+// isTodoResult reports a successful todo tool result.
+func isTodoResult(m provider.Message) bool {
+	switch {
+	case m.Role == provider.RoleTool:
+		return m.ToolName == "todo" && !strings.HasPrefix(m.Content, "Error:")
+	case m.Synthetic && strings.HasPrefix(m.Content, "[todo result]\n"):
+		return !strings.HasPrefix(strings.TrimPrefix(m.Content, "[todo result]\n"), "Error:")
+	}
+	return false
+}
+
+// stripTodos removes an attached step list from a summary.
+func stripTodos(s string) string {
+	if i := strings.Index(s, "\n\n"+todoHeader); i >= 0 {
+		return s[:i]
+	}
+	if strings.HasPrefix(s, SummaryPrefix+"\n"+todoHeader) {
+		return SummaryPrefix
+	}
+	return s
+}
+
+// attachTodos makes sure the current step list survives compaction. If the
+// newest todo result is still in msgs nothing changes; otherwise the list is
+// appended to the summary (msgs[1]), or a summary message carrying only the
+// list is inserted after the system prompt.
+func attachTodos(msgs []provider.Message, list string) []provider.Message {
+	hasSummary := len(msgs) > 1 && isSummary(msgs[1])
+	if hasSummary {
+		m := msgs[1]
+		m.Content = stripTodos(m.Content)
+		msgs[1] = m
+	}
+	if strings.TrimSpace(list) == "" {
+		return msgs
+	}
+	for _, m := range msgs {
+		if isTodoResult(m) && !strings.Contains(m.Content, removedNote) {
+			return msgs
+		}
+	}
+	section := todoHeader + "\n" + list
+	if hasSummary {
+		msgs[1].Content += "\n\n" + section
+		return msgs
+	}
+	sum := provider.Message{Role: provider.RoleUser, Content: SummaryPrefix + "\n" + section, Synthetic: true}
+	return append(msgs[:1], append([]provider.Message{sum}, msgs[1:]...)...)
 }

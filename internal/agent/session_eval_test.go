@@ -101,6 +101,8 @@ func TestSessionStaysInContext(t *testing.T) {
 	allow := config.Permissions{Bash: config.PermAllow, Write: config.PermAllow, Edit: config.PermAllow, OutsideWorkdir: config.PermDeny}
 	cm := &agent.ContextManager{Provider: prov, NumCtx: numCtx, NumPredict: 1024, CompactAt: 0.75}
 	env := tools.NewEnv(dir, 2000)
+	env.CheckEdits = config.Default().General.CheckAfterEdit
+	cm.Todos = env.TodoText
 	perm := permission.New(allow)
 	think := false
 
@@ -110,7 +112,7 @@ func TestSessionStaysInContext(t *testing.T) {
 	start := time.Now()
 	for i, userText := range sessionTurns() {
 		ag := &agent.Agent{
-			Provider: prov, Tools: tools.Select([]string{"read", "write", "edit", "bash", "grep", "glob"}, false),
+			Provider: prov, Tools: tools.Select(evalTools(), false),
 			Known: tools.All(), Env: env, Perm: perm, TextTools: text, Ctx: cm,
 		}
 		sys := prompts.System("local", "build", dir)

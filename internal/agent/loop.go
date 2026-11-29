@@ -314,7 +314,9 @@ func (a *Agent) runCall(t *turn, call provider.ToolCall) (res tools.Result, end 
 	}
 
 	key := call.Name + " " + canonicalArgs(call.Arguments)
-	t.repeats[key]++
+	if !tools.IsJobQuery(call.Name, call.Arguments) { // polling a job's output is not a loop
+		t.repeats[key]++
+	}
 	if t.repeats[key] >= maxRepeats {
 		t.send(Event{Kind: EventNote, Text: fmt.Sprintf("stopped: the model repeated the same call %d times (%s)", maxRepeats, desc)})
 		return a.fail(t, call, desc, "the same call was repeated 3 times; stopping."), true

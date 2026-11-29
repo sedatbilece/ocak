@@ -87,7 +87,14 @@ func run() error {
 		Monitor:    true,
 		Context:    ctx,
 	})
-	_, err = tea.NewProgram(m, tea.WithAltScreen()).Run()
+	final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
+	// Background bash jobs end with ocak (bubbletea returns here after a
+	// panic too). Only a killed ocak process can leave them behind.
+	if fm, ok := final.(tui.Model); ok {
+		fm.Close()
+	} else {
+		m.Close()
+	}
 	return err
 }
 

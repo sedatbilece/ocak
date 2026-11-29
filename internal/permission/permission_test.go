@@ -26,8 +26,14 @@ func TestCheck(t *testing.T) {
 		{"grep", map[string]any{"pattern": "x"}, Allow},
 		{"read", map[string]any{"path": outside}, Ask},
 		{"edit", map[string]any{"path": "a.go"}, Ask},
+		{"multiedit", map[string]any{"path": "a.go"}, Ask},
+		{"multiedit", map[string]any{"path": "../x.go"}, Deny},
+		{"todo", map[string]any{"list": "[ ] a"}, Allow},
 		{"write", map[string]any{"path": "../other/x.go"}, Deny},
 		{"bash", map[string]any{"command": "go test ./..."}, Ask},
+		{"bash", map[string]any{"command": "npm run dev", "background": true}, Ask},
+		{"bash", map[string]any{"job": "job1"}, Allow},
+		{"bash", map[string]any{"job": "job1", "stop": true}, Allow},
 		{"bash", map[string]any{"command": "RM -RF / --no-preserve-root"}, Deny},
 	}
 	for _, tc := range cases {
@@ -44,6 +50,13 @@ func TestCheck(t *testing.T) {
 	}
 	if got, _ := c.Check(all["edit"], env, map[string]any{"path": "../x.go"}); got != Deny {
 		t.Errorf("outside edit after always = %s", got)
+	}
+	// multiedit shares edit's grant both ways.
+	if got, _ := c.Check(all["multiedit"], env, map[string]any{"path": "b.go"}); got != Allow {
+		t.Errorf("multiedit after always for edit = %s", got)
+	}
+	if k := c.GrantKey(all["multiedit"], env, args); k != "edit" {
+		t.Errorf("multiedit grant key = %q", k)
 	}
 	// Always for bash never overrides bash_deny.
 	c.AllowAlways("bash")

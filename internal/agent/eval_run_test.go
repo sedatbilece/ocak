@@ -31,6 +31,7 @@ import (
 //	OCAK_EVAL_ONLY      run only the task with this name
 //	OCAK_EVAL_NUM_CTX   num_ctx to send, default 16384
 //	OCAK_EVAL_VERBOSE   log the arguments of failed tool calls
+//	OCAK_EVAL_TOOLS     tool set, default the local default (config.Default)
 //
 //	OCAK_OLLAMA_MODEL=huihui_ai/qwen3-abliterated:8b go test ./internal/agent -run Eval -v -timeout 60m
 func TestEvalEditTasks(t *testing.T) {
@@ -96,11 +97,13 @@ func runTask(t *testing.T, prov provider.Provider, model string, task evalTask, 
 		os.WriteFile(p, []byte(content), 0o644)
 	}
 	allow := config.Permissions{Bash: config.PermAllow, Write: config.PermAllow, Edit: config.PermAllow, OutsideWorkdir: config.PermDeny}
+	env := tools.NewEnv(dir, 2000)
+	env.CheckEdits = config.Default().General.CheckAfterEdit
 	ag := &agent.Agent{
 		Provider:  prov,
-		Tools:     tools.Select([]string{"read", "write", "edit", "bash", "grep", "glob"}, false),
+		Tools:     tools.Select(evalTools(), false),
 		Known:     tools.All(),
-		Env:       tools.NewEnv(dir, 2000),
+		Env:       env,
 		Perm:      permission.New(allow),
 		TextTools: text,
 	}
@@ -164,6 +167,15 @@ func runTask(t *testing.T, prov provider.Provider, model string, task evalTask, 
 		}
 	}
 	return ok
+}
+
+// evalTools is the tool set under test: OCAK_EVAL_TOOLS (comma-separated,
+// e.g. the stage 2 set read,write,edit,bash,grep,glob) or the default local set.
+func evalTools() []string {
+	if v := os.Getenv("OCAK_EVAL_TOOLS"); v != "" {
+		return strings.Split(v, ",")
+	}
+	return config.Default().Local.Tools
 }
 
 func envOr(key, def string) string {

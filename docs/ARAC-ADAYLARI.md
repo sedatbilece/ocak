@@ -149,3 +149,18 @@ Dikkat edilecekler:
 - Plan modunda yalnızca okuyan araçlar: `ls`, `symbols`, `todo` (plan da liste tutabilir); `multiedit` ve arka plan `bash` yok.
 - İzinler: `multiedit` = `edit` izni; arka plan `bash` = `bash` izni (salt-okur kuralı aynen); `ls`/`symbols`/`todo` onaysız.
 - Değerlendirme: 10 görevlik eval ve 32 turluk oturum testi yeni araçlarla tekrar koşulacak; çok dosyalı / çok adımlı yeni görevler eklenebilir.
+
+## 6. Durum
+
+29.11.2026 — A–F yazıldı ve birim testleri var (27 test). Gerçek model (qwen35-coder 9B) ölçümü KARARLAR.md'de.
+
+| | Durum | Gerçek modelle görülen |
+|---|---|---|
+| A `todo` | Var; compaction'da liste aynen korunuyor | Eval ve oturum testinde kullanılmadı (görevler kısa); uzun işte denenmedi |
+| B `multiedit` | Var; ham tab'lı JSON metni onarılıyor | Yeniden adlandırmada kullanıldı; bir kez Ollama parser hatası (şüpheli, kanıtlanmadı) |
+| C `ls` | Var | Model "dosyaları listele"de kendiliğinden kullandı |
+| D `symbols` | Var | Model tanım ararken kendiliğinden kullandı |
+| E Düzenleme sonrası kontrol | Var (`general.check_after_edit`) | `go.mod`'suz projede yalnız sözdizimi bakılıyor; yarım yeniden adlandırmayı yakalayamadı |
+| F Arka plan `bash` | Var (`background`/`job`/`stop`) | Birim testinde gerçek sunucu başlatıp kapatıldı; modelle denenmedi |
+
+Bütçe: araç açıklamaları ~594/600 (test tahmini), gerçek "merhaba" isteği 1.614/2.000 token.

@@ -130,7 +130,7 @@ func TestPlanModeTurnOffersReadOnlyTools(t *testing.T) {
 	m, s, _ := newScriptModel(t, fake.Step{Text: "plan"})
 	m = press(m, tea.KeyMsg{Type: tea.KeyTab}) // build -> plan
 	m = send(t, m, "plan it")
-	if n := len(s.Requests[0].Tools); n != 3 {
+	if n := len(s.Requests[0].Tools); n != 6 { // read, ls, symbols, grep, glob, todo
 		t.Errorf("plan mode sent %d tools", n)
 	}
 	if !strings.Contains(s.Requests[0].Messages[0].Content, "PLAN mode") {

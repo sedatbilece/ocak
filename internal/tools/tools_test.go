@@ -33,10 +33,11 @@ func run(t *testing.T, env *Env, name string, args map[string]any) Result {
 }
 
 func TestLocalToolDescriptionsBudget(t *testing.T) {
-	// PLAN.md section 9: all local tool definitions together <= 600 tokens.
+	// PLAN.md section 9: all local tool definitions together <= 600 tokens
+	// (ARAC-ADAYLARI.md: new tools must fit too).
 	// chars/3.5 is a pessimistic token estimate for JSON-heavy text.
 	total := 0
-	for _, tl := range Select([]string{"read", "write", "edit", "bash", "grep", "glob"}, false) {
+	for _, tl := range Select([]string{"read", "write", "edit", "bash", "grep", "glob", "ls", "symbols", "todo", "multiedit"}, false) {
 		s := tl.Spec()
 		n := utf8.RuneCountInString(s.Name + s.Description)
 		for k, v := range s.Parameters["properties"].(map[string]any) {
@@ -44,6 +45,7 @@ func TestLocalToolDescriptionsBudget(t *testing.T) {
 		}
 		total += n
 	}
+	t.Logf("tool definitions ~%d tokens", int(float64(total)/3.5))
 	if est := int(float64(total) / 3.5); est > 600 {
 		t.Errorf("tool definitions ~%d tokens, want <= 600", est)
 	}

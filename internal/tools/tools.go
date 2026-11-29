@@ -1,5 +1,5 @@
-// Package tools implements the agent's tools (read, write, edit, bash, grep,
-// glob). Descriptions are kept short because on the local side the system
+// Package tools implements the agent's tools (read, ls, symbols, write, edit, multiedit, bash, grep,
+// glob, todo). Descriptions are kept short because on the local side the system
 // prompt plus all tool definitions must fit in 2,000 tokens (PLAN.md L2).
 // Error messages are instructive: they say what to do next (PLAN.md L6).
 package tools
@@ -55,9 +55,14 @@ type Env struct {
 	Workdir string
 	// OutputLimit is the maximum tool output in tokens (estimated as chars/4).
 	OutputLimit int
+	// CheckEdits runs a quick language check after edit, multiedit and
+	// write and appends its problems to the result (check.go).
+	CheckEdits bool
 
-	mu   sync.Mutex
-	read map[string]bool // files read this session (write requires it for existing files)
+	mu    sync.Mutex
+	read  map[string]bool // files read this session (write requires it for existing files)
+	todos []TodoItem      // the model's step list (todo tool)
+	jobs  *jobTable       // background bash jobs (jobs.go)
 }
 
 // NewEnv returns an environment rooted at workdir.
@@ -160,7 +165,7 @@ func (e *Env) Truncate(out, hint string) string {
 
 // All returns every implemented tool, keyed by name.
 func All() map[string]Tool {
-	ts := []Tool{readTool{}, writeTool{}, editTool{}, bashTool{}, grepTool{}, globTool{}}
+	ts := []Tool{readTool{}, writeTool{}, editTool{}, bashTool{}, grepTool{}, globTool{}, todoTool{}, multiEditTool{}, lsTool{}, symbolsTool{}}
 	m := make(map[string]Tool, len(ts))
 	for _, t := range ts {
 		m[t.Name()] = t
@@ -188,7 +193,7 @@ func Select(names []string, readOnly bool) []Tool {
 }
 
 func order(name string) int {
-	for i, n := range []string{"read", "grep", "glob", "edit", "write", "bash"} {
+	for i, n := range []string{"read", "ls", "symbols", "grep", "glob", "edit", "multiedit", "write", "bash", "todo"} {
 		if n == name {
 			return i
 		}
@@ -246,6 +251,9 @@ func boolArg(args map[string]any, key string) bool {
 
 // schema builds a JSON Schema object. props maps name -> [type, description].
 func schema(required []string, props map[string][2]string) map[string]any {
+	if required == nil {
+		required = []string{} // [] in JSON, not null
+	}
 	p := map[string]any{}
 	for name, td := range props {
 		p[name] = map[string]any{"type": td[0], "description": td[1]}

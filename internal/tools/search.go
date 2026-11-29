@@ -65,11 +65,11 @@ func (grepTool) ReadOnly() bool { return true }
 func (grepTool) Spec() provider.ToolSpec {
 	return provider.ToolSpec{
 		Name:        "grep",
-		Description: "Search file contents with a regular expression. Returns file:line: text.",
+		Description: "Search file contents with a regex; returns file:line: text.",
 		Parameters: schema([]string{"pattern"}, map[string][2]string{
 			"pattern": {"string", "Regular expression"},
-			"path":    {"string", "Directory or file, default ."},
-			"include": {"string", "File name filter, e.g. *.go"},
+			"path":    {"string", "Folder or file, default ."},
+			"include": {"string", "File filter, e.g. *.go"},
 		}),
 	}
 }
@@ -178,10 +178,10 @@ func (globTool) ReadOnly() bool { return true }
 func (globTool) Spec() provider.ToolSpec {
 	return provider.ToolSpec{
 		Name:        "glob",
-		Description: "Find files by name pattern, e.g. **/*.go or src/*.ts. A pattern without / matches file names in all folders. To find text inside files, use grep.",
+		Description: "Find files by name, e.g. **/*.go; a pattern without / matches in all folders. For text inside files use grep.",
 		Parameters: schema([]string{"pattern"}, map[string][2]string{
 			"pattern": {"string", "Glob pattern"},
-			"path":    {"string", "Base directory, default ."},
+			"path":    {"string", "Base folder, default ."},
 		}),
 	}
 }

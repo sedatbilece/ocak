@@ -356,6 +356,7 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 	case "clear":
 		m.stopStream("")
 		m.entries, m.history, m.ctxUsed, m.tokPerSec = nil, nil, 0, 0
+		m.env.SetTodos(nil)
 		m.addEntry(entryNote, "conversation cleared")
 	case "quit", "exit", "q":
 		m.stopStream("")
@@ -571,4 +572,11 @@ func shortPath(p string) string {
 		parts = append([]string{"…"}, parts[len(parts)-2:]...)
 	}
 	return strings.Join(parts, "/")
+}
+
+// Close ends what the session started: background bash jobs.
+func (m Model) Close() {
+	if m.env != nil {
+		m.env.StopJobs()
+	}
 }

@@ -60,6 +60,9 @@ type General struct {
 	Side     Side   `toml:"side"`
 	Mode     Mode   `toml:"mode"`
 	Language string `toml:"language"`
+	// CheckAfterEdit runs a quick check (go vet, python/node syntax, JSON)
+	// after edit, multiedit and write and reports problems to the model.
+	CheckAfterEdit bool `toml:"check_after_edit"`
 	// Provider forces a provider implementation regardless of side.
 	// Empty means "use the side's real provider"; "fake" uses the built-in demo provider.
 	Provider string `toml:"provider,omitempty"`
@@ -121,9 +124,10 @@ type ModelProfile struct {
 func Default() Config {
 	return Config{
 		General: General{
-			Side:     SideLocal,
-			Mode:     ModeBuild,
-			Language: "en",
+			Side:           SideLocal,
+			Mode:           ModeBuild,
+			Language:       "en",
+			CheckAfterEdit: true,
 		},
 		Local: Local{
 			Host:            "http://127.0.0.1:11434",
@@ -135,7 +139,7 @@ func Default() Config {
 			ToolOutputLimit: 2000,
 			CompactAt:       0.75,
 			GPUMonitor:      "nvidia-smi",
-			Tools:           []string{"read", "write", "edit", "bash", "grep", "glob"},
+			Tools:           []string{"read", "write", "edit", "bash", "grep", "glob", "ls", "symbols", "todo", "multiedit"},
 			// auto = native for models with tool support. Which mode works best
 			// depends on the model; set it per model in [models."<name>"].
 			ToolMode: ToolModeAuto,
@@ -146,7 +150,7 @@ func Default() Config {
 			MaxTokens:     8192,
 			Reasoning:     "medium",
 			MaxSessionUSD: 2.00,
-			Tools:         []string{"read", "write", "edit", "bash", "grep", "glob", "ls", "webfetch", "todo"},
+			Tools:         []string{"read", "write", "edit", "bash", "grep", "glob", "ls", "symbols", "webfetch", "todo", "multiedit"},
 		},
 		Permissions: Permissions{
 			Bash:           PermAsk,

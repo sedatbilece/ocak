@@ -57,6 +57,9 @@ func (c *Checker) granted(tool string) bool {
 func (c *Checker) Check(t tools.Tool, env *tools.Env, args map[string]any) (Decision, string) {
 	name := t.Name()
 
+	if tools.IsJobQuery(name, args) {
+		return Allow, "" // reads or stops a job that was already allowed
+	}
 	if name == "bash" {
 		cmd := strings.ToLower(fmt.Sprint(args["command"]))
 		for _, bad := range c.cfg.BashDeny {
@@ -97,8 +100,9 @@ func (c *Checker) Check(t tools.Tool, env *tools.Env, args map[string]any) (Deci
 	switch name {
 	case "write":
 		return c.policy(name, c.cfg.Write, "")
-	case "edit":
-		return c.policy(name, c.cfg.Edit, "")
+	case "edit", "multiedit":
+		// multiedit is several edits: same setting, same "always" grant.
+		return c.policy("edit", c.cfg.Edit, "")
 	}
 	return c.policy(name, config.PermAsk, "")
 }
@@ -120,10 +124,14 @@ func (c *Checker) policy(grantKey string, p config.Permission, reason string) (D
 // so "always" for an outside-workdir write does not also allow normal writes
 // and vice versa.
 func (c *Checker) GrantKey(t tools.Tool, env *tools.Env, args map[string]any) string {
-	if t.Name() != "bash" {
+	name := t.Name()
+	if name == "multiedit" {
+		name = "edit"
+	}
+	if name != "bash" {
 		if p := env.PathArg(args); p != "" && !env.Inside(p) {
-			return t.Name() + ":outside"
+			return name + ":outside"
 		}
 	}
-	return t.Name()
+	return name
 }

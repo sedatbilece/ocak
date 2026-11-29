@@ -32,16 +32,34 @@ func (bashTool) Spec() provider.ToolSpec {
 	}
 	return provider.ToolSpec{
 		Name:        "bash",
-		Description: "Run a " + shell + " command in the working directory and return its output and exit code. Use for builds, tests and git; not for reading or editing files.",
-		Parameters: schema([]string{"command"}, map[string][2]string{
-			"command": {"string", "Command to run"},
-			"timeout": {"integer", "Seconds, default 120"},
+		Description: "Run a " + shell + " command in the working directory; returns output and exit code. Use background for servers.",
+		Parameters: schema(nil, map[string][2]string{
+			"command":    {"string", "Command to run"},
+			"timeout":    {"integer", "Seconds, default 120"},
+			"background": {"boolean", "Don't wait; returns a job id"},
+			"job":        {"string", "Job id: show new output"},
+			"stop":       {"boolean", "With job: end it"},
 		}),
 	}
 }
 
 func (bashTool) Describe(args map[string]any) string {
+	if id := strings.TrimSpace(str(args, "job")); id != "" && strings.TrimSpace(str(args, "command")) == "" {
+		if boolArg(args, "stop") {
+			return "bash stop " + id
+		}
+		return "bash output of " + id
+	}
+	if boolArg(args, "background") {
+		return "bash (background) " + firstLine(str(args, "command"))
+	}
 	return "bash " + firstLine(str(args, "command"))
+}
+
+// IsJobQuery reports a bash call that only reads or stops a background job.
+// It runs no new command, so it needs no permission and may repeat.
+func IsJobQuery(name string, args map[string]any) bool {
+	return name == "bash" && strings.TrimSpace(str(args, "job")) != "" && strings.TrimSpace(str(args, "command")) == ""
 }
 
 // Command builds the shell invocation for a command line.
@@ -59,8 +77,14 @@ func shellCommand(ctx context.Context, command string) *exec.Cmd {
 
 func (bashTool) Run(ctx context.Context, env *Env, args map[string]any) Result {
 	command := strings.TrimSpace(str(args, "command"))
+	if IsJobQuery("bash", args) {
+		return env.readJob(ctx, str(args, "job"), boolArg(args, "stop"))
+	}
 	if command == "" {
 		return errorf("bash needs a command")
+	}
+	if boolArg(args, "background") {
+		return env.startJob(ctx, command)
 	}
 	timeout := intArg(args, "timeout", bashDefaultTimeout)
 	if timeout <= 0 || timeout > bashMaxTimeout {

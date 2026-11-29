@@ -25,6 +25,7 @@ func (m *Model) newAgent() *agent.Agent {
 		names, limit = m.cfg.Cloud.Tools, cloudToolOutputLimit
 	}
 	m.env.OutputLimit = limit
+	m.env.CheckEdits = m.cfg.General.CheckAfterEdit
 	var cm *agent.ContextManager
 	if m.cfg.General.Side == config.SideLocal {
 		// The cloud side gets its own budget rules in stage 6.
@@ -33,6 +34,7 @@ func (m *Model) newAgent() *agent.Agent {
 		cm.NumCtx = m.effectiveNumCtx()
 		cm.NumPredict = m.cfg.LocalRequestParams().NumPredict
 		cm.CompactAt = m.cfg.Local.CompactAt
+		cm.Todos = m.env.TodoText
 	}
 	return &agent.Agent{
 		Ctx:       cm,
@@ -150,6 +152,8 @@ func (m *Model) showToolResult(ev agent.Event) {
 	if summary == "" {
 		summary = firstLineOf(r.Output)
 	}
+	// Multi-line summaries (the todo list) are indented under the mark.
+	summary = strings.ReplaceAll(summary, "\n", "\n"+strings.Repeat(" ", 2+lipgloss.Width(mark)))
 	n := len(m.entries)
 	if m.toolRunning && n > 0 && m.entries[n-1].kind == entryTool && m.entries[n-1].text == "⏺ "+ev.Describe {
 		m.entries[n-1] = entry{kind, "⏺ " + ev.Describe + "\n  " + mark + summary}

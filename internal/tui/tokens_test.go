@@ -13,7 +13,7 @@ func TestTokensBeforeAndAfterARequest(t *testing.T) {
 	m, _, _ := newScriptModel(t, fake.Step{Text: "hello"})
 	m = send(t, m, "/tokens")
 	out := m.renderEntries()
-	for _, want := range []string{"Next request (estimate", "system prompt", "tool definitions", "tool definition: read", "compaction at"} {
+	for _, want := range []string{"Next request (estimate", "system prompt", "tool definitions", "tool definition: bash", "compaction at"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("before: missing %q in:\n%s", want, out)
 		}

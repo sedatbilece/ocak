@@ -16,7 +16,7 @@ import (
 //
 //	OCAK_OLLAMA_MODEL=huihui_ai/qwen3-abliterated:8b go test ./internal/provider/ollama -run Real -v
 //
-// It checks the stage 1 criteria: "merhaba" with the system prompt and all six
+// It checks the stage 1 criteria: "merhaba" with the system prompt and all
 // local tools costs <= 2,000 prompt tokens, the
 // server loads the model with exactly the num_ctx we send, and the second
 // turn's prompt_eval_count covers the whole conversation (the context
@@ -37,7 +37,7 @@ func TestRealOllama(t *testing.T) {
 
 	think := false
 	// The full local tool set: the 2,000-token budget covers prompt + tools.
-	specs := tools.Specs(tools.Select([]string{"read", "write", "edit", "bash", "grep", "glob"}, false))
+	specs := tools.Specs(tools.Select([]string{"read", "write", "edit", "bash", "grep", "glob", "ls", "symbols", "todo", "multiedit"}, false))
 	msgs := []provider.Message{
 		{Role: provider.RoleSystem, Content: prompts.System("local", "build", `C:\work`)},
 		{Role: provider.RoleUser, Content: "merhaba"},

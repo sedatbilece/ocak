@@ -271,10 +271,12 @@ func Fields() []Field {
 		listField("Cloud", "cloud.fallback_models", "Fallback models", "comma-separated, tried in order",
 			func(c *Config) *[]string { return &c.Cloud.FallbackModels }),
 
-		listField("Tools", "local.tools", "Local tools", "comma-separated: read, write, edit, bash, grep, glob",
+		listField("Tools", "local.tools", "Local tools", "comma-separated: read, write, edit, multiedit, bash, grep, glob, ls, symbols, todo",
 			func(c *Config) *[]string { return &c.Local.Tools }),
-		listField("Tools", "cloud.tools", "Cloud tools", "comma-separated; ls, webfetch, todo arrive later",
+		listField("Tools", "cloud.tools", "Cloud tools", "comma-separated; webfetch arrives later",
 			func(c *Config) *[]string { return &c.Cloud.Tools }),
+		boolField("Tools", "general.check_after_edit", "Check after edit", "run go vet / syntax checks after edits and tell the model about problems",
+			func(c *Config) *bool { return &c.General.CheckAfterEdit }),
 		listField("Tools", "permissions.bash_deny", "Blocked commands", "bash commands containing any of these are refused",
 			func(c *Config) *[]string { return &c.Permissions.BashDeny }),
 

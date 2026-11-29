@@ -27,10 +27,10 @@ func (readTool) ReadOnly() bool { return true }
 func (readTool) Spec() provider.ToolSpec {
 	return provider.ToolSpec{
 		Name:        "read",
-		Description: "Read a text file with line numbers (200 lines by default), or list a directory.",
+		Description: "Read a file with line numbers, 200 lines at a time.",
 		Parameters: schema([]string{"path"}, map[string][2]string{
 			"path":   {"string", "File or directory path"},
-			"offset": {"integer", "First line to read, 1-based"},
+			"offset": {"integer", "First line, 1-based"},
 			"limit":  {"integer", "Number of lines"},
 		}),
 	}
@@ -142,7 +142,7 @@ func (writeTool) ReadOnly() bool { return false }
 func (writeTool) Spec() provider.ToolSpec {
 	return provider.ToolSpec{
 		Name:        "write",
-		Description: "Create a file or replace its whole content. For an existing file, read it first; prefer edit for small changes.",
+		Description: "Create a file or replace all of it. Read an existing file first.",
 		Parameters: schema([]string{"path", "content"}, map[string][2]string{
 			"path":    {"string", "File path"},
 			"content": {"string", "Full file content"},
@@ -160,7 +160,7 @@ func (writeTool) Preview(env *Env, args map[string]any) string {
 	return diffPreview(old, str(args, "content"))
 }
 
-func (writeTool) Run(_ context.Context, env *Env, args map[string]any) Result {
+func (writeTool) Run(ctx context.Context, env *Env, args map[string]any) Result {
 	p := env.PathArg(args)
 	if p == "" {
 		return errorf("write needs a path and content")
@@ -185,8 +185,8 @@ func (writeTool) Run(_ context.Context, env *Env, args map[string]any) Result {
 		verb = "overwrote"
 	}
 	n := len(splitLines(content))
-	return Result{Output: fmt.Sprintf("%s %s (%s)", verb, env.Rel(p), plural(n, "line")),
-		Summary: fmt.Sprintf("%s, %s", verb, plural(n, "line"))}
+	return env.afterEdit(ctx, p, Result{Output: fmt.Sprintf("%s %s (%s)", verb, env.Rel(p), plural(n, "line")),
+		Summary: fmt.Sprintf("%s, %s", verb, plural(n, "line"))})
 }
 
 // writeKeepingEOL writes content, keeping the existing file's line endings
@@ -212,23 +212,26 @@ func (editTool) ReadOnly() bool { return false }
 func (editTool) Spec() provider.ToolSpec {
 	return provider.ToolSpec{
 		Name:        "edit",
-		Description: "Replace exact text in a file. old must match the file exactly (including indentation) and be unique; copy it from read output without the line numbers.",
+		Description: "Replace text in a file. old must match exactly, indentation included, and be unique.",
 		Parameters: schema([]string{"path", "old", "new"}, map[string][2]string{
 			"path": {"string", "File path"},
-			"old":  {"string", "Exact text to replace"},
-			"new":  {"string", "Replacement text"},
-			"all":  {"boolean", "Replace every occurrence"},
+			"old":  {"string", "Text to replace"},
+			"new":  {"string", "Replacement"},
+			"all":  {"boolean", "Replace every match"},
 		}),
 	}
 }
 
 func (editTool) Describe(args map[string]any) string { return "edit " + str(args, "path") }
 
-// apply computes the edited file content without writing it.
-func (editTool) apply(env *Env, args map[string]any) (path, before, after string, res *Result) {
+// loadEditable reads the file an edit call names, with LF line endings.
+func loadEditable(env *Env, args map[string]any, tool string) (path, text string, res *Result) {
 	p := env.PathArg(args)
-	fail := func(r Result) (string, string, string, *Result) { return p, "", "", &r }
+	fail := func(r Result) (string, string, *Result) { return p, "", &r }
 	if p == "" {
+		if tool == "multiedit" {
+			return fail(errorf("multiedit needs path and edits"))
+		}
 		return fail(errorf("edit needs path, old and new"))
 	}
 	raw, _, isText, err := readText(p)
@@ -241,9 +244,29 @@ func (editTool) apply(env *Env, args map[string]any) (path, before, after string
 	if !isText {
 		return fail(errorf("%s is a binary file and cannot be edited.", env.Rel(p)))
 	}
-	text := strings.ReplaceAll(raw, "\r\n", "\n")
-	old := strings.ReplaceAll(str(args, "old"), "\r\n", "\n")
-	repl := strings.ReplaceAll(str(args, "new"), "\r\n", "\n")
+	return p, strings.ReplaceAll(raw, "\r\n", "\n"), nil
+}
+
+// apply computes the edited file content without writing it.
+func (editTool) apply(env *Env, args map[string]any) (path, before, after string, res *Result) {
+	p, text, res := loadEditable(env, args, "edit")
+	if res != nil {
+		return p, "", "", res
+	}
+	after, res = replaceIn(text, str(args, "old"), str(args, "new"), boolArg(args, "all"), env.Rel(p))
+	if res != nil {
+		return p, "", "", res
+	}
+	return p, text, after, nil
+}
+
+// replaceIn applies one old -> new replacement to text (LF line endings):
+// exact match first, then without read's line numbers, then the loose
+// whitespace match of fuzzy.go. rel names the file in error messages.
+func replaceIn(text, old, repl string, all bool, rel string) (string, *Result) {
+	fail := func(r Result) (string, *Result) { return "", &r }
+	old = strings.ReplaceAll(old, "\r\n", "\n")
+	repl = strings.ReplaceAll(repl, "\r\n", "\n")
 	if old == "" {
 		return fail(errorf("old is empty. Give the exact text to replace; use write to create a file."))
 	}
@@ -269,21 +292,21 @@ func (editTool) apply(env *Env, args map[string]any) (path, before, after string
 			if strings.HasSuffix(old, "\n") {
 				repl = strings.TrimSuffix(repl, "\n")
 			}
-			return p, text, text[:start] + reindent(repl, indents) + text[end:], nil
+			return text[:start] + reindent(repl, indents) + text[end:], nil
 		case n > 1:
-			return fail(errorf("old text (ignoring whitespace) matches %d places in %s. Include more surrounding lines to make it unique.", n, env.Rel(p)))
+			return fail(errorf("old text (ignoring whitespace) matches %d places in %s. Include more surrounding lines to make it unique.", n, rel))
 		}
 	}
 	switch {
 	case count == 0:
-		return fail(errorf("old text not found in %s. Read the file and copy the lines to change exactly, without line numbers.", env.Rel(p)))
-	case count > 1 && !boolArg(args, "all"):
-		return fail(errorf("old text appears %d times in %s. Include more surrounding lines to make it unique, or set all=true.", count, env.Rel(p)))
+		return fail(errorf("old text not found in %s. Read the file and copy the lines to change exactly, without line numbers.", rel))
+	case count > 1 && !all:
+		return fail(errorf("old text appears %d times in %s. Include more surrounding lines to make it unique, or set all=true.", count, rel))
 	}
-	if boolArg(args, "all") {
-		return p, text, strings.ReplaceAll(text, old, repl), nil
+	if all {
+		return strings.ReplaceAll(text, old, repl), nil
 	}
-	return p, text, strings.Replace(text, old, repl, 1), nil
+	return strings.Replace(text, old, repl, 1), nil
 }
 
 func (t editTool) Preview(env *Env, args map[string]any) string {
@@ -294,23 +317,34 @@ func (t editTool) Preview(env *Env, args map[string]any) string {
 	return diffPreview(before, after)
 }
 
-func (t editTool) Run(_ context.Context, env *Env, args map[string]any) Result {
+func (t editTool) Run(ctx context.Context, env *Env, args map[string]any) Result {
 	p, before, after, res := t.apply(env, args)
 	if res != nil {
 		return *res
 	}
-	if err := writeKeepingEOL(p, after); err != nil {
-		return errorf("%v", err)
+	if r := writeVerified(env, p, after); r != nil {
+		return *r
 	}
-	// Verify the change landed (PLAN.md L6).
+	added, removed := lineDelta(before, after)
+	return env.afterEdit(ctx, p, Result{
+		Output: fmt.Sprintf("edited %s (+%d -%d lines)", env.Rel(p), added, removed) +
+			leftoverNote(after, env.Rel(p), str(args, "old"), str(args, "new")),
+		Summary: fmt.Sprintf("+%d -%d", added, removed),
+	})
+}
+
+// writeVerified writes after (LF endings) to p and reads it back to check
+// the change landed (PLAN.md L6).
+func writeVerified(env *Env, p, after string) *Result {
+	if err := writeKeepingEOL(p, after); err != nil {
+		r := errorf("%v", err)
+		return &r
+	}
 	written, _, _, err := readText(p)
 	if err != nil || strings.ReplaceAll(written, "\r\n", "\n") != after {
-		return errorf("the edit was written but %s does not contain it afterwards; read the file and check.", env.Rel(p))
+		r := errorf("the edit was written but %s does not contain it afterwards; read the file and check.", env.Rel(p))
+		return &r
 	}
 	env.markRead(p)
-	added, removed := lineDelta(before, after)
-	return Result{
-		Output:  fmt.Sprintf("edited %s (+%d -%d lines)", env.Rel(p), added, removed),
-		Summary: fmt.Sprintf("+%d -%d", added, removed),
-	}
+	return nil
 }
