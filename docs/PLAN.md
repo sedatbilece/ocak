@@ -565,6 +565,16 @@ Hedef: local araç tanımlarının toplamı **≤ 600 token**.
 
 Toplam: tek geliştiriciyle yaklaşık **5–7 hafta**.
 
+### 11.1. Aşama 7 yapılacaklar (kullanıcı notları, 29.11.2026)
+
+| No | Konu | Not |
+|---|---|---|
+| 7.1 | Değişiklik sonrası bütünlük kontrolü | Bir dosya değiştirildiğinde yalnız ilgili kısmın değiştiği, dosyanın geri kalanının bozulmadığı kontrol edilmeli. Örnek olay: README başlığına ✨ ekleme testinde dosya 10 satıra kesildi, başına BOM eklendi, satır sonları CRLF oldu (büyük olasılıkla `bash` üzerinden PowerShell `Get-Content -TotalCount 10 … \| Set-Content`; `edit` aracı değil). `bash` ile yapılan dosya yazımları da kapsanmalı. |
+| 7.2 | Arayüzde git diff görünümü | Değişiklik yapıldığında sohbette git diff tarzında silinen satırlar kırmızı, eklenenler yeşil gösterilmeli. Şu an diff yalnız onay penceresinde (en fazla 14 satır); bypass modunda ve `[a]` sonrasında hiç görünmüyor. |
+| 7.3 | System prompt'ta ortam bilgisi | Çalışma dizini ve temel bilgiler (işletim sistemi, kabuk, tarih, git durumu …) system prompt'a verilebilir. Diğer harness'ların (opencode, pi, Claude Code …) bunu ne düzeyde yaptığına bakılmalı. Prompt bütçesi (≤ 2.000 token) ve KV önbelleği için prompt'un oturum boyunca sabit kalması gözetilmeli. |
+| 7.4 | Tema ve renkler | Mevcut renk tonları, tema ve yazı stilleri çıkarılıp analiz edilecek; uyumlu birkaç arayüz denenip aralarından seçim yapılacak. |
+| 7.5 | Ctrl+C ile kapanmama | Çıkış `/exit` (`/quit`) ile yapılabildiğinden Ctrl+C'nin uygulamayı kapatması engellenebilir (ör. yalnız cevabı durdursun ya da ikinci basışta çıksın). |
+
 ---
 
 ## 12. Test Stratejisi
