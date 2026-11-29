@@ -48,7 +48,10 @@ func (bashTool) Describe(args map[string]any) string {
 func shellCommand(ctx context.Context, command string) *exec.Cmd {
 	if runtime.GOOS == "windows" {
 		// UTF-8 output so non-ASCII text survives the pipe; no progress bars.
-		pre := "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; "
+		// Windows PowerShell 5.1 writes UTF-16 with > and >> unless told
+		// otherwise, which the model then cannot read back as text.
+		pre := "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; " +
+			"$PSDefaultParameterValues['*:Encoding']='utf8'; "
 		return exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", pre+command)
 	}
 	return exec.CommandContext(ctx, "sh", "-c", command)

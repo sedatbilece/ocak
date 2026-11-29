@@ -60,8 +60,10 @@ const (
 	EventToolResult // a tool call finished
 	EventPermission // the user must answer Permission.Reply
 	EventUsage
-	EventError // a fatal error; the turn ends
-	EventNote  // something the user should know; the turn continues
+	EventError     // a fatal error; the turn ends
+	EventNote      // something the user should know; the turn continues
+	EventWarning   // a problem the user should see (e.g. the prompt was truncated)
+	EventCompacted // the history was compacted; History replaces it
 )
 
 // Event is one item of a turn.
@@ -75,6 +77,9 @@ type Event struct {
 	Usage      *provider.Usage
 	Permission *PermissionRequest
 	Err        error
+	// History is the conversation after compaction, without the system
+	// prompt (EventCompacted).
+	History []provider.Message
 }
 
 // Answer is the user's reply to a permission question.
@@ -111,6 +116,8 @@ type Agent struct {
 	// PlanMode only explains refusals; Tools must already be read-only.
 	PlanMode bool
 	MaxSteps int
+	// Ctx keeps the prompt inside the context window; nil disables it.
+	Ctx *ContextManager
 }
 
 // Run starts a turn. req.Messages must hold the system prompt and history;
@@ -157,6 +164,19 @@ func (a *Agent) loop(ctx context.Context, req provider.ChatRequest, out chan<- E
 
 	nudges := 0
 	for step := 0; step < maxSteps; step++ {
+		if a.Ctx != nil {
+			r, rep := a.Ctx.Prepare(ctx, req)
+			if ctx.Err() != nil {
+				return
+			}
+			if rep != nil {
+				req = r
+				hist := append([]provider.Message(nil), req.Messages[1:]...)
+				if !t.send(Event{Kind: EventCompacted, Text: rep.String(), History: hist}) {
+					return
+				}
+			}
+		}
 		text, calls, ok := a.stream(t, req)
 		if !ok {
 			return
@@ -168,7 +188,7 @@ func (a *Agent) loop(ctx context.Context, req provider.ChatRequest, out chan<- E
 			// An empty reply usually means Ollama dropped a tool call it could
 			// not parse (e.g. a raw tab in a JSON string). Ask again once.
 			nudges++
-			nudge := provider.Message{Role: provider.RoleUser, Content: emptyReplyNudge}
+			nudge := provider.Message{Role: provider.RoleUser, Content: emptyReplyNudge, Synthetic: true}
 			req.Messages = append(req.Messages, nudge)
 			if !t.send(Event{Kind: EventNote, Text: "the model's reply was empty (its tool call could not be parsed); asking again"}) ||
 				!t.send(Event{Kind: EventMessage, Message: &nudge}) {
@@ -184,7 +204,7 @@ func (a *Agent) loop(ctx context.Context, req provider.ChatRequest, out chan<- E
 		if len(calls) == 0 && len(a.Tools) > 0 && nudges < maxNudges && AnnouncesAction(text) {
 			// "Let me fix that." with no tool call: small models often stop here.
 			nudges++
-			nudge := provider.Message{Role: provider.RoleUser, Content: announcedNudge}
+			nudge := provider.Message{Role: provider.RoleUser, Content: announcedNudge, Synthetic: true}
 			req.Messages = append(req.Messages, nudge)
 			if !t.send(Event{Kind: EventNote, Text: "the model said it would act but made no tool call; asking it to continue"}) ||
 				!t.send(Event{Kind: EventMessage, Message: &nudge}) {
@@ -253,6 +273,13 @@ func (a *Agent) stream(t *turn, req provider.ChatRequest) (text string, calls []
 				calls = append(calls, *ev.ToolCall)
 			}
 		case provider.EventUsage:
+			if a.Ctx != nil && ev.Usage != nil && a.Ctx.Observe(req, ev.Usage.PromptTokens) {
+				if !t.send(Event{Kind: EventWarning, Text: fmt.Sprintf(
+					"the prompt (~%d tokens) did not fit num_ctx %d: the server cut it, so the oldest messages did not reach the model",
+					a.Ctx.Estimate(req).Total, a.Ctx.NumCtx)}) {
+					return "", nil, false
+				}
+			}
 			if !t.send(Event{Kind: EventUsage, Usage: ev.Usage}) {
 				return "", nil, false
 			}
@@ -372,7 +399,7 @@ func (a *Agent) toolList() string {
 // drop the tool role.
 func (a *Agent) resultMessage(call provider.ToolCall, res tools.Result) provider.Message {
 	if a.TextTools {
-		return provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("[%s result]\n%s", call.Name, res.Output)}
+		return provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("[%s result]\n%s", call.Name, res.Output), Synthetic: true}
 	}
 	return provider.Message{Role: provider.RoleTool, Content: res.Output, ToolCallID: call.ID, ToolName: call.Name}
 }

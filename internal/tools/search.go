@@ -2,7 +2,6 @@ package tools
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
@@ -101,12 +100,12 @@ func (grepTool) Run(ctx context.Context, env *Env, args map[string]any) Result {
 	var matches []string
 	files := 0
 	search := func(p string) {
-		data, err := os.ReadFile(p)
-		if err != nil || isBinary(data) {
+		text, _, isText, err := readText(p)
+		if err != nil || !isText {
 			return
 		}
 		found := false
-		sc := bufio.NewScanner(bytes.NewReader(data))
+		sc := bufio.NewScanner(strings.NewReader(text))
 		sc.Buffer(make([]byte, 64*1024), grepMaxFile)
 		for n := 1; sc.Scan(); n++ {
 			line := sc.Text()

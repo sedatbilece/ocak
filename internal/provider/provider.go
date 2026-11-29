@@ -64,6 +64,9 @@ type Message struct {
 	ToolCalls  []ToolCall
 	ToolCallID string // set on RoleTool messages
 	ToolName   string
+	// Synthetic marks user-role messages the harness wrote (text-mode tool
+	// results, reminders, summaries). They do not start a new turn.
+	Synthetic bool
 }
 
 // ToolSpec describes a tool offered to the model.

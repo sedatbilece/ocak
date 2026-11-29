@@ -59,16 +59,16 @@ func (readTool) Run(_ context.Context, env *Env, args map[string]any) Result {
 	if st.IsDir() {
 		return listDir(env, p)
 	}
-	data, err := os.ReadFile(p)
+	text, _, isText, err := readText(p)
 	if err != nil {
 		return errorf("%v", err)
 	}
-	if isBinary(data) {
-		return errorf("%s is a binary file (%d bytes) and cannot be shown.", env.Rel(p), len(data))
+	if !isText {
+		return errorf("%s is a binary file (%d bytes) and cannot be shown.", env.Rel(p), st.Size())
 	}
 	env.markRead(p)
 
-	lines := splitLines(string(data))
+	lines := splitLines(text)
 	offset := intArg(args, "offset", 1)
 	if offset < 1 {
 		offset = 1
@@ -156,10 +156,7 @@ func (writeTool) Describe(args map[string]any) string {
 
 func (writeTool) Preview(env *Env, args map[string]any) string {
 	p := env.PathArg(args)
-	old := ""
-	if data, err := os.ReadFile(p); err == nil {
-		old = string(data)
-	}
+	old, _, _, _ := readText(p)
 	return diffPreview(old, str(args, "content"))
 }
 
@@ -192,12 +189,17 @@ func (writeTool) Run(_ context.Context, env *Env, args map[string]any) Result {
 		Summary: fmt.Sprintf("%s, %s", verb, plural(n, "line"))}
 }
 
-// writeKeepingEOL writes content, keeping CRLF line endings if the existing file used them.
+// writeKeepingEOL writes content, keeping the existing file's line endings
+// (CRLF) and encoding (UTF-16, UTF-8 with BOM). New files are UTF-8.
 func writeKeepingEOL(p, content string) error {
-	if old, err := os.ReadFile(p); err == nil && strings.Contains(string(old), "\r\n") {
-		content = strings.ReplaceAll(strings.ReplaceAll(content, "\r\n", "\n"), "\n", "\r\n")
+	enc := encUTF8
+	if old, oldEnc, _, err := readText(p); err == nil {
+		enc = oldEnc
+		if strings.Contains(old, "\r\n") {
+			content = strings.ReplaceAll(strings.ReplaceAll(content, "\r\n", "\n"), "\n", "\r\n")
+		}
 	}
-	return os.WriteFile(p, []byte(content), 0o644)
+	return os.WriteFile(p, encodeText(content, enc), 0o644)
 }
 
 // --- edit -------------------------------------------------------------------
@@ -229,14 +231,17 @@ func (editTool) apply(env *Env, args map[string]any) (path, before, after string
 	if p == "" {
 		return fail(errorf("edit needs path, old and new"))
 	}
-	data, err := os.ReadFile(p)
+	raw, _, isText, err := readText(p)
 	if errors.Is(err, os.ErrNotExist) {
 		return fail(errorf("%s does not exist. Use write to create a new file.", env.Rel(p)))
 	}
 	if err != nil {
 		return fail(errorf("%v", err))
 	}
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if !isText {
+		return fail(errorf("%s is a binary file and cannot be edited.", env.Rel(p)))
+	}
+	text := strings.ReplaceAll(raw, "\r\n", "\n")
 	old := strings.ReplaceAll(str(args, "old"), "\r\n", "\n")
 	repl := strings.ReplaceAll(str(args, "new"), "\r\n", "\n")
 	if old == "" {
@@ -298,8 +303,8 @@ func (t editTool) Run(_ context.Context, env *Env, args map[string]any) Result {
 		return errorf("%v", err)
 	}
 	// Verify the change landed (PLAN.md L6).
-	data, err := os.ReadFile(p)
-	if err != nil || strings.ReplaceAll(string(data), "\r\n", "\n") != after {
+	written, _, _, err := readText(p)
+	if err != nil || strings.ReplaceAll(written, "\r\n", "\n") != after {
 		return errorf("the edit was written but %s does not contain it afterwards; read the file and check.", env.Rel(p))
 	}
 	env.markRead(p)

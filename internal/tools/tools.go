@@ -270,20 +270,6 @@ func plural(n int, word string) string {
 	return fmt.Sprintf("%d %ss", n, word)
 }
 
-// isBinary reports whether data looks like a binary file.
-func isBinary(data []byte) bool {
-	n := len(data)
-	if n > 8000 {
-		n = 8000
-	}
-	for _, c := range data[:n] {
-		if c == 0 {
-			return true
-		}
-	}
-	return false
-}
-
 func fileExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && !st.IsDir()

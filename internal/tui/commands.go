@@ -27,6 +27,7 @@ const helpText = `Commands
   /clear            clear the conversation
   /model, /models   pick the local model from a list (saved to config)
   /model <name>     select a local model by name
+  /tokens           what the last request was made of, item by item
   /mode build|plan  switch agent mode (Tab)
   /side local|cloud switch side (Shift+Tab)
   /quit             exit (Ctrl+C)

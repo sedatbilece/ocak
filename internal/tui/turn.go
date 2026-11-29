@@ -25,7 +25,17 @@ func (m *Model) newAgent() *agent.Agent {
 		names, limit = m.cfg.Cloud.Tools, cloudToolOutputLimit
 	}
 	m.env.OutputLimit = limit
+	var cm *agent.ContextManager
+	if m.cfg.General.Side == config.SideLocal {
+		// The cloud side gets its own budget rules in stage 6.
+		cm = m.ctxm
+		cm.Provider = m.prov
+		cm.NumCtx = m.effectiveNumCtx()
+		cm.NumPredict = m.cfg.LocalRequestParams().NumPredict
+		cm.CompactAt = m.cfg.Local.CompactAt
+	}
 	return &agent.Agent{
+		Ctx:       cm,
 		Provider:  m.prov,
 		Tools:     tools.Select(names, plan),
 		Known:     tools.All(),
@@ -117,6 +127,11 @@ func (m *Model) handleStream(msg streamEventMsg) (Model, tea.Cmd) {
 		m.addEntry(entryError, ev.Err.Error())
 	case agent.EventNote:
 		m.addEntry(entryNote, ev.Text)
+	case agent.EventWarning:
+		m.addEntry(entryError, "⚠ "+ev.Text)
+	case agent.EventCompacted:
+		m.history = ev.History
+		m.addEntry(entryNote, "── "+ev.Text+" ──\nThe conversation above stays on screen; the model sees the summary instead.")
 	}
 	m.refresh(false)
 	return *m, waitEvent(m.streamID, m.stream)
@@ -197,7 +212,7 @@ func closeOpenToolCalls(h []provider.Message, textTools bool) []provider.Message
 	for _, c := range h[last].ToolCalls[min(answered, len(h[last].ToolCalls)):] {
 		msg := provider.Message{Role: provider.RoleTool, Content: "Error: cancelled by the user.", ToolCallID: c.ID, ToolName: c.Name}
 		if textTools {
-			msg = provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("[%s result]\nError: cancelled by the user.", c.Name)}
+			msg = provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("[%s result]\nError: cancelled by the user.", c.Name), Synthetic: true}
 		}
 		h = append(h, msg)
 	}

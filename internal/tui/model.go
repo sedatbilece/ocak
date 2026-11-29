@@ -89,6 +89,7 @@ type Model struct {
 
 	env  *tools.Env
 	perm *permission.Checker
+	ctxm *agent.ContextManager    // local side only; lives for the session (calibration)
 	ask  *agent.PermissionRequest // non-nil while a permission question is open
 
 	provStatus provider.Status
@@ -128,6 +129,7 @@ func New(opts Options) Model {
 		vp:   viewport.New(80, 20),
 		env:  tools.NewEnv(opts.Workdir, opts.Config.Local.ToolOutputLimit),
 		perm: permission.New(opts.Config.Permissions),
+		ctxm: &agent.ContextManager{},
 	}
 	m.entries = append(m.entries, entry{entryNote,
 		fmt.Sprintf("ocak %s · provider: %s · type /help for commands", opts.Version, m.prov.Name())})
@@ -332,6 +334,8 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 		}
 	case "model", "models":
 		return m.runModelCommand(c.Args)
+	case "tokens":
+		m.addEntry(entryNote, m.tokensReport())
 	default:
 		m.addEntry(entryError, fmt.Sprintf("unknown command /%s — type /help", c.Name))
 	}

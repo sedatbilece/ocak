@@ -3,7 +3,8 @@
 Terminal üzerinde çalışan, yerel (Ollama) ve bulut (OpenRouter) modellerle kullanılan bir kodlama ajanı.
 Go ile yazılır, tek `.exe` olarak dağıtılır.
 
-> Durum: **Aşama 2 (araçlar + izin)**. Local taraf Ollama'ya native API ile bağlanıyor ve ajan
+> Durum: **Aşama 3 (bağlam yönetimi)**. Uzun oturumlarda eski araç çıktıları kısaltılır, eski turlar özetlenir; `/tokens` son isteğin token dökümünü gösterir.
+> Local taraf Ollama'ya native API ile bağlanıyor ve ajan
 > `read`, `grep`, `glob`, `edit`, `write`, `bash` araçlarını kullanıyor. `edit`, `write` ve `bash` önce
 > izin ister. Cloud taraf Aşama 6'ya kadar sahte sağlayıcıyı kullanıyor.
 
@@ -12,7 +13,7 @@ Go ile yazılır, tek `.exe` olarak dağıtılır.
 Go 1.27+ gerekir (`go.mod` ile aynı).
 
 ```powershell
-go build -ldflags "-X main.version=0.0.3-stage2" -o bin\ocak.exe .\cmd\ocak
+go build -ldflags "-X main.version=0.0.4-stage3" -o bin\ocak.exe .\cmd\ocak
 .\bin\ocak.exe                # arayüzü açar
 .\bin\ocak.exe -init-config   # %APPDATA%\ocak\config.toml dosyasını varsayılanlarla oluşturur
 .\bin\ocak.exe -version
