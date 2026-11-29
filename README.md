@@ -1,74 +1,98 @@
 # ocak
 
-Terminal üzerinde çalışan, yerel (Ollama) ve bulut (OpenRouter) modellerle kullanılan bir kodlama ajanı.
-Go ile yazılır, tek `.exe` olarak dağıtılır.
+**Küçük yerel modellerle gerçekten çalışan bir terminal kodlama ajanı.**
 
-> Durum: **Aşama 5 (`/settings`)**. Tüm ayarlar `/settings` ekranından ya da `/set anahtar değer` ile değiştirilir ve config'e kaydedilir.
-> Aşama 4: Durum çubuğunda canlı GPU/VRAM/sıcaklık, modelin GPU payı ve CPU'ya taşma uyarısı; `/model` panelinde tahmini VRAM.
-> Aşama 3: Uzun oturumlarda eski araç çıktıları kısaltılır, eski turlar özetlenir; `/tokens` son isteğin token dökümünü gösterir.
-> Local taraf Ollama'ya native API ile bağlanıyor ve ajan
-> `read`, `grep`, `glob`, `edit`, `write`, `bash` araçlarını kullanıyor. `edit`, `write` ve `bash` önce
-> izin ister. Cloud taraf Aşama 6'ya kadar sahte sağlayıcıyı kullanıyor.
+ocak, Ollama'da çalışan 8–9B'lik modellerle (ve ileride OpenRouter üzerinden bulut modelleriyle) kod okuyan,
+düzenleyen ve komut çalıştıran bir terminal ajanıdır. Go ile yazılır, tek bir `.exe` olarak dağıtılır.
 
-## Derleme ve çalıştırma
+## Neden ocak?
 
-Go 1.27+ gerekir (`go.mod` ile aynı).
+opencode gibi araçlar bulut modelleri için tasarlanmış. 8 GB ekran kartında 8B bir model ve 16K bağlamla
+kullanıldığında, tek kelimelik bir mesaj bile system prompt ve araç tanımları yüzünden bağlamın **%89'unu**
+harcıyor; Ollama bağlamı sessizce 8K'da kesiyor, doluluk görünmüyor, model CPU'ya taştığında kimse haber vermiyor.
+
+ocak bu sorunları baştan hedef alır:
+
+| Sorun | ocak'ın cevabı |
+|---|---|
+| Prompt bağlamı yiyor | Yalın prompt + 10 araç ≈ **1.600 token** ("merhaba" dahil, sınır 2.000) |
+| Bağlam sessizce kesiliyor | `num_ctx` her istekte gönderilir, kırpılma tespit edilip uyarılır |
+| Doluluk görünmüyor | Durum çubuğunda Ollama'nın gerçek token sayısıyla bağlam göstergesi |
+| Uzun oturumlar taşıyor | Eski araç çıktıları kısaltılır, eski turlar özetlenir |
+| VRAM / CPU'ya taşma | Canlı GPU, VRAM, sıcaklık; taşmada uyarı ve sığacak bağlam önerisi |
+| Küçük modelin araç çağrıları bozuk | Model başına native / text çağrı modu, toleranslı parser, esnek `edit` eşleşmesi |
+
+Ölçümler ve ayrıntılı gerekçe: [docs/GEREKCE.md](docs/GEREKCE.md)
+
+## Özellikler
+
+- **Ajan döngüsü:** model → araç → model, adım sınırı ve tekrar koruması, `Esc` ile anında iptal.
+- **Araçlar:** `read`, `grep`, `glob`, `ls`, `symbols` (kod haritası), `edit`, `multiedit`, `write`,
+  `bash` (arka planda iş desteğiyle), `todo`. Düzenlemeden sonra otomatik kontrol (`go vet` / `gofmt`,
+  `py_compile`, `node --check`, JSON) ve sorunlar modele geri bildirilir.
+- **Modlar:** `build` (her şey, değişiklikler onaylı), `plan` (yalnız okuma), `bypass` (onaysız; yasak kuralları geçerli).
+- **İzinler:** yazma ve komutlar önce sorar; salt-okur komutlar (`git status`, `Get-ChildItem` …) sormaz;
+  çalışma klasörü dışına yazma varsayılan yasak.
+- **Model yönetimi:** `/model` ile kurulu modeller arasında seçim, model başına bağlam / çıktı / thinking /
+  araç çağrı modu profili, her bağlam için tahmini VRAM.
+- **Ayarlar:** `/settings` sekmeli ekranı ya da `/set anahtar değer`; her şey `config.toml`'a yazılır.
+- **Windows'a özen:** PowerShell UTF-8 çıktısı, UTF-16 / BOM'lu dosyaları bozmadan düzenleme.
+
+## Durum
+
+Geliştirme aşamasında (Aşama 5b tamamlandı). Yerel taraf kullanılabilir durumda; bulut tarafı
+(OpenRouter, maliyet ve kredi takibi) **Aşama 6**'da gelecek, o zamana kadar sahte sağlayıcıyla çalışır.
+
+Yol haritası: [docs/PLAN.md § 11](docs/PLAN.md#11-yol-haritası)
+
+## Kurulum
+
+Gereksinimler: Go 1.27+, [Ollama](https://ollama.com) (0.40+ önerilir), isteğe bağlı NVIDIA sürücüsü (`nvidia-smi`).
 
 ```powershell
-go build -ldflags "-X main.version=0.0.6-stage5" -o bin\ocak.exe .\cmd\ocak
-.\bin\ocak.exe                # arayüzü açar
-.\bin\ocak.exe -init-config   # %APPDATA%\ocak\config.toml dosyasını varsayılanlarla oluşturur
-.\bin\ocak.exe -version
-go test ./...
+go build -o bin\ocak.exe .\cmd\ocak
 ```
-
-Gerçek Ollama ile entegrasyon testi (sunucu açık olmalı):
 
 ```powershell
-$env:OCAK_OLLAMA_MODEL = "qwen35-coder:latest"; go test ./internal/provider/ollama -run Real -v
+.\bin\ocak.exe -init-config
 ```
-
-Canlı durum testi (gerçek GPU ve Ollama; qwen3 8B'yi 32K bağlamla yükleyip CPU'ya taşma uyarısını dener):
 
 ```powershell
-$env:OCAK_LIVE = "1"; go test ./internal/tui -run Live -v -timeout 10m
+.\bin\ocak.exe
 ```
 
-Düzenleme değerlendirmesi (10 küçük görev, Aşama 2 ölçütü ≥ 8/10; birkaç dakika sürer):
+`-init-config`, `%APPDATA%\ocak\config.toml` dosyasını varsayılanlarla oluşturur. Diğer bayraklar:
+`-config <yol>`, `-side local|cloud`, `-version`.
 
-```powershell
-$env:OCAK_OLLAMA_MODEL = "qwen35-coder:latest"; $env:OCAK_EVAL_NUM_CTX = "49152"; $env:OCAK_EVAL_RUNS = "3"; go test ./internal/agent -run Eval -v -timeout 60m
-```
+`local.model` boşsa kurulu ilk model seçilir. Önerilen model: **Qwen3.5 9B** (coding Modelfile'ı ile,
+48K bağlam 8 GB VRAM'e sığar, düzenleme değerlendirmesinde 9–10/10).
 
-Ana model `qwen35-coder:latest` (Qwen3.5 9B, 48K bağlam, native araç çağrısı; değerlendirmede 10/10).
-Araç çağrı modu model başına ayarlanır (`[models."<ad>"].tool_mode = auto | native | text`): bazı modeller
-native çağrıları bozuyor (qwen3 8B → `text`), bazılarında text modu Ollama'nın kendi parser'ı engelliyor
-(qwen35-coder → `native`). Ölçümler: [docs/KARARLAR.md](docs/KARARLAR.md).
+## Kullanım
 
-`local.model` boşsa kurulu ilk model seçilir. `/model` (veya `/models`) kurulu modelleri bir listede açar:
-↑/↓ ile gezilir, yazarak filtrelenir, Enter ile seçilir. Seçimden sonra o modelin ayar paneli açılır
-(bağlam / çıktı sınırı / thinking / araç çağrı modu). Değiştirilen değerler `[models."<ad>"]` profiline kaydedilir;
-hiçbir şey değiştirmeden Enter mevcut ayarları korur. `/model <ad>` listeyi açmadan seçer.
+| Tuş | İş |
+|---|---|
+| `Enter` / `Alt+Enter` | Gönder / yeni satır |
+| `Esc` | Cevabı veya aracı durdur |
+| `Tab` | Mod: build → plan → bypass |
+| `Shift+Tab` | Taraf: local ↔ cloud |
+| `PgUp` / `PgDn` | Sohbeti kaydır |
 
-Kısayollar: `Enter` gönder, `Alt+Enter` yeni satır, `Esc` cevabı durdur, `Tab` build → plan → bypass
-(bypass: araçlar onay sormaz, yasak kuralları geçerli),
-`Shift+Tab` local/cloud, `/help` komut listesi.
-`general.provider = "fake"` ayarı her iki tarafta da sahte sağlayıcıyı kullanır (Ollama gerekmez).
+| Komut | İş |
+|---|---|
+| `/model`, `/model <ad>` | Model seç ve profilini ayarla |
+| `/settings`, `/set`, `/get` | Ayarları görüntüle ve değiştir |
+| `/tokens` | Son isteğin token dökümü |
+| `/mode`, `/side` | Mod ve taraf değiştir |
+| `/clear`, `/help`, `/quit` | |
 
-## Neden?
+Araç onayında: `[y]` evet, `[n]` hayır, `[a]` bu oturumda hep, `[esc]` hayır ve turu bitir.
 
-opencode gibi araçlar bulut modellerine göre tasarlanmış. 8 GB ekran kartında çalışan 8B bir model
-ve 16K bağlamla kullanıldığında tek kelimelik bir mesaj bile bağlamın %89'unu harcıyor.
-Ayrıntılar ve ölçümler: [docs/GEREKCE.md](docs/GEREKCE.md)
+## Belgeler
 
-## Plan
-
-Mimari, local/cloud tarafları, `/settings` ekranı, durum çubuğu ve yol haritası:
-[docs/PLAN.md](docs/PLAN.md)
-
-## Hedef özellikler
-
-- **Local (Ollama):** native API, istek başına `num_ctx`, yalın prompt (≤ 2.000 token),
-  gerçek token sayımı, VRAM hesabı, GPU/VRAM/sıcaklık izleme
-- **Cloud (OpenRouter):** model kataloğu, maliyet ve kredi takibi, oturum bütçesi, API key keyring'de
-- **Terminal arayüzü:** sohbet, araç çağrıları, izin diyaloğu, `/settings`, `/model`, `/tokens`, `/doctor`
+| Belge | İçerik |
+|---|---|
+| [docs/GEREKCE.md](docs/GEREKCE.md) | Neden ayrı bir harness, ölçülen sorunlar |
+| [docs/PLAN.md](docs/PLAN.md) | Mimari, ekranlar, ayarlar, yol haritası |
+| [docs/KARARLAR.md](docs/KARARLAR.md) | Alınan kararlar ve ölçüm sonuçları |
+| [docs/ARAC-ADAYLARI.md](docs/ARAC-ADAYLARI.md) | Araç adayları ve seçimi |
+| [CLAUDE.md](CLAUDE.md) | Geliştirme notları: derleme, testler, kurallar |
