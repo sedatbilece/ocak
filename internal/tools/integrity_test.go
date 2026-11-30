@@ -3,6 +3,7 @@ package tools
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -124,5 +125,35 @@ func TestBashPowerShellKeepsFormat(t *testing.T) {
 	}
 	if !strings.Contains(res.Output, "notes.md: 20 → 20 lines; ocak restored its UTF-8 without BOM and LF line endings") {
 		t.Errorf("output = %q", res.Output)
+	}
+}
+
+func TestCheckChangesNewFileLosesBOM(t *testing.T) {
+	env := newEnv(t)
+	cmd := `Set-Content -Path notes.txt -Value "remember the milk"`
+	snap := env.snapshotFiles(cmd)
+	p := filepath.Join(env.Workdir, "notes.txt")
+	rewrite(t, p, []byte("\xEF\xBB\xBFremember the milk\r\n"))
+	note, _ := env.checkChanges(snap, cmd)
+	if !strings.Contains(note, "notes.txt: created (1 line); ocak removed the UTF-8 byte order mark") {
+		t.Errorf("note = %q", note)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "remember the milk\r\n" {
+		t.Errorf("file = %q", b)
+	}
+	// Words that are not paths, and files that stay missing, are no news.
+	if note, _ := env.checkChanges(env.snapshotFiles("rm nothing.txt; go build"), "rm nothing.txt"); note != "" {
+		t.Errorf("note = %q", note)
+	}
+}
+
+func TestBashNewFileHasNoBOM(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows PowerShell only")
+	}
+	env := newEnv(t)
+	run(t, env, "bash", map[string]any{"command": `Set-Content -Path notes.txt -Value "remember the milk"`})
+	if b, _ := os.ReadFile(filepath.Join(env.Workdir, "notes.txt")); strings.HasPrefix(string(b), "\xEF\xBB\xBF") {
+		t.Errorf("file = %q", b)
 	}
 }

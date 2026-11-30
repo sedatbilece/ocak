@@ -31,18 +31,18 @@ go test ./...
 |---|---|
 | `cmd/ocak/main.go` | Bayraklar, config yükleme, TUI başlatma; `main.version` ldflags ile |
 | `internal/agent/` | `loop.go` ajan döngüsü (25 adım, tekrar koruması, hatırlatma/nudge), `context.go` bütçe + compaction + token tahmini, `toolparse.go` text modu ve XML (`<function=…>`) parser |
-| `internal/tools/` | Araçlar. `tools.go` kayıt ve açıklamalar, `fuzzy.go` esnek `edit` eşleşmesi (`replaceIn`, `multiedit` de kullanır), `check.go` düzenleme sonrası kontrol, `jobs.go` arka plan `bash`, `encoding.go` UTF-16/BOM, `leftover.go` yarım yeniden adlandırma uyarısı |
+| `internal/tools/` | Araçlar. `tools.go` kayıt ve açıklamalar, `fuzzy.go` esnek `edit` eşleşmesi (`replaceIn`, `multiedit` de kullanır), `check.go` düzenleme sonrası kontrol, `jobs.go` arka plan `bash`, `encoding.go` UTF-16/BOM, `leftover.go` yarım yeniden adlandırma uyarısı, `integrity.go` `bash` sonrası dosya biçimi geri yükleme ve satır sayısı bildirimi, `pschain.go` PowerShell 5.1 için `&&`/`||` çevirisi |
 | `internal/permission/` | İzin kuralları; `readonly.go` onaysız salt-okur `bash` tespiti |
 | `internal/provider/` | Ortak arayüz (`provider.go`), `ollama/` native API istemcisi + VRAM, `openrouter/` OpenAI uyumlu SSE istemcisi (araç çağrısı birleştirme, ID yeniden numaralama, `cache_control`, katalog önbelleği, kredi), `fake/` sahte sağlayıcı |
 | `internal/secret/` | OpenRouter key'i: Windows DPAPI ile şifreli `openrouter.key` (config'in yanında); `/key` yazar |
 | `internal/telemetry/` | `nvidia-smi -lms` ile GPU izleme |
 | `internal/config/` | TOML şeması ve varsayılanlar; `fields.go` = `/settings`, `/set`, `/get`'in tek alan tablosu |
 | `internal/tui/` | bubbletea arayüzü: sohbet, durum çubuğu, `/model` seçici + profil paneli, `/settings`, `/tokens`, taraf geçişi |
-| `prompts/` | `go:embed` ile gömülen system prompt'lar (`local_build.md`, `local_plan.md`) |
+| `prompts/` | `go:embed` ile gömülen system prompt'lar (`local_*.md`, `cloud_*.md`); `Render` yer tutucuları doldurur, sondaki `<env>` bloğu (OS, kabuk, tarih, dizin, git) oturum boyunca sabit |
 
 ## Değişmez sınırlar (testlerle korunuyor)
 
-- **Prompt bütçesi:** "merhaba" + system prompt + araç tanımları ≤ **2.000 token** (şu an ~1.614).
+- **Prompt bütçesi:** "merhaba" + system prompt + araç tanımları ≤ **2.000 token** (son Ollama ölçümü ~1.614; 7.3 prompt'u ~40 token ekledi, yeniden ölçülmedi).
 - **Araç açıklamaları:** `TestLocalToolDescriptionsBudget` toplam ≤ **600** (şu an ~594). Yeni araç eklemek
   için önce mevcut açıklamalardan yer açmak gerekir; prompt'ta zaten yazan talimatı açıklamada tekrarlama.
 - **Config ↔ alan tablosu:** config dosyasındaki her anahtarın `config.Fields`'ta bir alanı olmalı (test denetler).
@@ -96,6 +96,10 @@ $env:OCAK_LIVE = "1"; go test ./internal/tui -run Live -v -timeout 10m
 | `OCAK_SESSION_NUM_CTX` | Oturum testinde `num_ctx` (varsayılan 8192) |
 | `OCAK_EVAL_TOOLS` | Araç seti (varsayılan yerel varsayılan set; eski 6'lı set için) |
 | `OCAK_EVAL_VERBOSE` | Başarısız çağrıların argümanlarını ve özetleri yazdır |
+| `OCAK_EVAL_CLOUD_MODEL` | OpenRouter modeli (eval, oturum ve uzun todo testi; kredi harcar) |
+| `OCAK_EVAL_PROFILE` | `local`: bulut modelini yerel prompt, araç ve bağlam ayarlarıyla koştur (Ollama yokken `qwen/qwen3.5-9b` = qwen35-coder vekili) |
+| `OCAK_EVAL_PROMPT` | System prompt şablonu dosyası (`internal/agent/testdata/prompts/`, A = Aşama 6 prompt'u) |
+| `OCAK_EVAL_SET` | `base` (Aşama 2'nin 10 görevi), `hard` (ortama bağlı 6 görev) ya da `all` |
 | `OCAK_LIVE`, `OCAK_SPILL_MODEL` | Canlı TUI testi ve taşma testinde kullanılacak model |
 
 ## Bulut (OpenRouter) ile ilgili bilinmesi gerekenler
@@ -111,10 +115,15 @@ $env:OCAK_LIVE = "1"; go test ./internal/tui -run Live -v -timeout 10m
 $env:OCAK_OPENROUTER_REAL = "1"; go test ./internal/provider/openrouter -run Real -v
 $env:OCAK_LIVE_CLOUD = "1"; go test ./internal/tui -run LiveCloud -v
 $env:OCAK_EVAL_CLOUD_MODEL = "deepseek/deepseek-v4-flash"; go test ./internal/agent -run Eval -v
+# Ollama yokken yerel tarafı ölçmek (qwen35-coder vekili), prompt dosyasıyla:
+$env:OCAK_EVAL_CLOUD_MODEL = "qwen/qwen3.5-9b"; $env:OCAK_EVAL_PROFILE = "local"; $env:OCAK_EVAL_SET = "all"; $env:OCAK_EVAL_RUNS = "3"; go test ./internal/agent -run TestEvalEditTasks -v -timeout 60m
 ```
 
 ## Açık konular
 
-Güncel liste `docs/KARARLAR.md` → "Açık konular (5b, güncel)" ve Aşama 6 satırları. Özetle: qwen35-coder `todo`'yu
+Güncel liste `docs/KARARLAR.md` → "Açık konular (5b, güncel)" ve Aşama 6–7 satırları. Özetle: qwen35-coder `todo`'yu
 kullanmıyor, küçük bağlamda "hepsini oku, sonra düzenle" yeniden okuma döngüsüne giriyor, Ollama qwen3.5 parser
-hatasının sıklığı ölçülmedi. Sıradaki aşama: **7 — Cila**.
+hatasının sıklığı ölçülmedi. 7.3 prompt'ları OpenRouter `qwen/qwen3.5-9b` ile ölçüldü; yerel `qwen35-coder` ile ve
+"merhaba" token sayısıyla doğrulanmadı. Bulut prompt'u (CD) ölçülmedi. Prompt değişikliği yapmadan önce
+`docs/PROMPT-ANALIZ.md`'yi oku: yeni kural ancak ölçülmüş bir hataya karşılık gelirse eklenir; karar zayıf modelle
+(qwen3.5-9b, DeepSeek-flash) verilir, Luna tavanda. Aşama 7'de kalan: 7.4 tema, `/doctor`, oturuma devam, build.

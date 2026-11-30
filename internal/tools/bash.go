@@ -70,7 +70,7 @@ func shellCommand(ctx context.Context, command string) *exec.Cmd {
 		// otherwise, which the model then cannot read back as text.
 		pre := "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; " +
 			"$PSDefaultParameterValues['*:Encoding']='utf8'; "
-		return exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", pre+command)
+		return exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", pre+psChain(command))
 	}
 	return exec.CommandContext(ctx, "sh", "-c", command)
 }

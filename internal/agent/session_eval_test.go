@@ -14,9 +14,7 @@ import (
 	"github.com/sedatbilece/ocak/internal/config"
 	"github.com/sedatbilece/ocak/internal/permission"
 	"github.com/sedatbilece/ocak/internal/provider"
-	"github.com/sedatbilece/ocak/internal/provider/ollama"
 	"github.com/sedatbilece/ocak/internal/tools"
-	"github.com/sedatbilece/ocak/prompts"
 )
 
 // sessionProject writes a small Go project whose files are big enough that a
@@ -83,12 +81,8 @@ func sessionTurns() []string {
 //
 //	OCAK_OLLAMA_MODEL=qwen35-coder:latest go test ./internal/agent -run Session -v -timeout 60m
 func TestSessionStaysInContext(t *testing.T) {
-	model := os.Getenv("OCAK_OLLAMA_MODEL")
-	if model == "" {
-		t.Skip("set OCAK_OLLAMA_MODEL to run the long-session test against a real Ollama server")
-	}
+	prov, model, side := longEvalProvider(t)
 	numCtx, _ := strconv.Atoi(envOr("OCAK_SESSION_NUM_CTX", "8192"))
-	prov := ollama.New(envOr("OCAK_OLLAMA_HOST", "http://127.0.0.1:11434"), model)
 	info, err := prov.ModelDetails(context.Background(), model)
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +109,7 @@ func TestSessionStaysInContext(t *testing.T) {
 			Provider: prov, Tools: tools.Select(evalTools(), false),
 			Known: tools.All(), Env: env, Perm: perm, TextTools: text, Ctx: cm,
 		}
-		sys := prompts.System("local", "build", dir)
+		sys := evalSystemPrompt(t, "local", dir)
 		if text {
 			sys += agent.TextToolPrompt(ag.Tools)
 		}
@@ -124,6 +118,7 @@ func TestSessionStaysInContext(t *testing.T) {
 			Model: model, NumCtx: numCtx, MaxTokens: 1024, Think: &think, KeepAlive: "10m",
 			Messages: append([]provider.Message{{Role: provider.RoleSystem, Content: sys}}, history...),
 		}
+		cloudLocal(&req, side)
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 		var reply strings.Builder
 		var calls []string
@@ -146,6 +141,7 @@ func TestSessionStaysInContext(t *testing.T) {
 				errors++
 				t.Logf("        ERROR: %v", ev.Err)
 			case agent.EventUsage:
+				evalCost += ev.Usage.CostUSD
 				if ev.Usage.PromptTokens > turnPrompt {
 					turnPrompt = ev.Usage.PromptTokens
 				}
@@ -180,6 +176,9 @@ func TestSessionStaysInContext(t *testing.T) {
 	t.Logf("%d turns in %s · max prompt %d / num_ctx %d · compactions %d · warnings %d · errors %d",
 		n, time.Since(start).Round(time.Second), maxPrompt, numCtx, compactions, warnings, errors)
 	t.Logf("recall: %v · rename done: %v · notes.txt entries: %d · last reply: %q", recall, renamed, entries, replies[n-1])
+	if side == "cloud" {
+		t.Logf("cloud cost of this session: $%.4f", evalCost)
+	}
 	if !renamed {
 		for _, f := range []string{"store.go", "main.go"} {
 			for i, l := range strings.Split(read(f), "\n") {

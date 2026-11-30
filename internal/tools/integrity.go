@@ -47,15 +47,17 @@ func eolOf(s string) eolStyle {
 	return eolMixed
 }
 
-// fileSnap is a file's state before a command.
+// fileSnap is a file's state before a command. missing marks a file the
+// command names that did not exist yet (it may create it).
 type fileSnap struct {
-	path  string
-	size  int64
-	mod   time.Time
-	sum   [32]byte
-	enc   textEncoding
-	eol   eolStyle
-	lines int
+	missing bool
+	path    string
+	size    int64
+	mod     time.Time
+	sum     [32]byte
+	enc     textEncoding
+	eol     eolStyle
+	lines   int
 }
 
 func snapFile(p string) (fileSnap, bool) {
@@ -93,8 +95,9 @@ func commandPaths(command string) []string {
 	return out
 }
 
-// snapshotFiles records the existing files a command names and the files
-// read or written this session.
+// snapshotFiles records the existing files a command names, the files read
+// or written this session, and the files the command names that do not exist
+// yet (words with a dot or a path separator inside the working directory).
 func (e *Env) snapshotFiles(command string) []fileSnap {
 	seen := map[string]bool{}
 	var snap []fileSnap
@@ -109,7 +112,14 @@ func (e *Env) snapshotFiles(command string) []fileSnap {
 		}
 	}
 	for _, w := range commandPaths(command) {
-		add(e.Resolve(w))
+		p := e.Resolve(w)
+		add(p)
+		key := strings.ToLower(p)
+		if _, err := os.Stat(p); os.IsNotExist(err) && !seen[key+"\x00new"] && len(snap) < snapMaxFiles &&
+			strings.ContainsAny(w, `./\`) && e.Inside(p) {
+			seen[key+"\x00new"] = true
+			snap = append(snap, fileSnap{missing: true, path: p})
+		}
 	}
 	read := e.readFiles()
 	sort.Strings(read)
@@ -144,6 +154,13 @@ func (e *Env) checkChanges(snap []fileSnap, command string) (note, summary strin
 	changed, lost := 0, ""
 	for _, s := range snap {
 		rel := e.Rel(s.path)
+		if s.missing {
+			if line := e.checkCreated(s.path, command); line != "" {
+				changed++
+				lines = append(lines, line)
+			}
+			continue
+		}
 		fi, err := os.Stat(s.path)
 		if os.IsNotExist(err) {
 			changed++
@@ -212,4 +229,30 @@ func (e *Env) checkChanges(snap []fileSnap, command string) (note, summary strin
 		summary = " · " + lost
 	}
 	return "\nFiles the command changed:\n" + strings.Join(lines, "\n"), summary
+}
+
+// checkCreated reports a file the command created. PowerShell 5.1 writes new
+// files as UTF-8 with a byte order mark (the bash prefix's utf8 default);
+// ocak removes it, as write creates files without one, unless the command
+// asks for an encoding. It returns "" when the file was not created.
+func (e *Env) checkCreated(p, command string) string {
+	fi, err := os.Stat(p)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > snapMaxBytes {
+		return ""
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	text, enc := decodeText(b)
+	if strings.ContainsRune(text, 0) {
+		return ""
+	}
+	line := fmt.Sprintf("- %s: created (%s)", e.Rel(p), plural(lineCount(text), "line"))
+	if enc == encUTF8BOM && !encIntent.MatchString(command) {
+		if os.WriteFile(p, []byte(text), fi.Mode().Perm()) == nil {
+			line += "; ocak removed the UTF-8 byte order mark PowerShell added"
+		}
+	}
+	return line
 }

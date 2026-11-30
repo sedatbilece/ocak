@@ -5,8 +5,11 @@ package prompts
 
 import (
 	_ "embed"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 //go:embed local_build.md
@@ -34,10 +37,52 @@ func System(side, mode, workdir string) string {
 	case mode == "plan":
 		text = localPlan
 	}
-	shell := "sh"
+	return Render(text, workdir)
+}
+
+// Render fills a prompt template's placeholders. Everything it inserts stays
+// the same for a whole session (the date changes at most once a day), so the
+// prompt keeps the model's KV cache valid; state that changes (git status,
+// todo list) goes into messages instead.
+//
+//	{{workdir}} {{os}} {{shell}}        working directory, GOOS, "PowerShell" or "sh"
+//	{{os_name}} {{shell_name}}          "Windows", "Windows PowerShell 5.1" …
+//	{{shell_note}}                      one line on the shell's syntax, or ""
+//	{{date}}                            today, YYYY-MM-DD
+//	{{git}}                             "yes" when workdir is inside a git repository
+func Render(text, workdir string) string {
+	shell, shellName, shellNote := "sh", "sh", ""
 	if runtime.GOOS == "windows" {
-		shell = "PowerShell"
+		shell, shellName = "PowerShell", "Windows PowerShell 5.1"
+		shellNote = "It runs Windows PowerShell 5.1: chain commands with ';' (there is no '&&')."
 	}
-	r := strings.NewReplacer("{{workdir}}", workdir, "{{os}}", runtime.GOOS, "{{shell}}", shell)
+	osName := map[string]string{"windows": "Windows", "linux": "Linux", "darwin": "macOS"}[runtime.GOOS]
+	if osName == "" {
+		osName = runtime.GOOS
+	}
+	git := "no"
+	if inGitRepo(workdir) {
+		git = "yes"
+	}
+	r := strings.NewReplacer("{{workdir}}", workdir, "{{os}}", runtime.GOOS, "{{shell}}", shell,
+		"{{os_name}}", osName, "{{shell_name}}", shellName, "{{shell_note}}", shellNote,
+		"{{date}}", time.Now().Format("2006-01-02"), "{{git}}", git)
 	return strings.TrimSpace(r.Replace(text))
+}
+
+// inGitRepo reports whether dir or one of its parents holds a .git entry.
+func inGitRepo(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	for d := filepath.Clean(dir); ; {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return false
+		}
+		d = parent
+	}
 }

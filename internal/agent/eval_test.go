@@ -3,6 +3,7 @@ package agent_test
 import (
 	"regexp"
 	"strings"
+	"testing"
 )
 
 // evalTask is one small editing task: files to create, the request, and a
@@ -12,6 +13,11 @@ type evalTask struct {
 	files  map[string]string
 	prompt string
 	check  func(read func(string) string) bool
+	// setup prepares the task directory beyond files (e.g. a git repository).
+	setup func(t *testing.T, dir string)
+	// verify replaces check when the outcome depends on more than the files
+	// (the reply, the commands run, a build).
+	verify func(r evalRun) bool
 }
 
 var evalTasks = []evalTask{

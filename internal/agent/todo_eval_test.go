@@ -14,9 +14,7 @@ import (
 	"github.com/sedatbilece/ocak/internal/config"
 	"github.com/sedatbilece/ocak/internal/permission"
 	"github.com/sedatbilece/ocak/internal/provider"
-	"github.com/sedatbilece/ocak/internal/provider/ollama"
 	"github.com/sedatbilece/ocak/internal/tools"
-	"github.com/sedatbilece/ocak/prompts"
 )
 
 // todoFiles are the handler files the long task changes.
@@ -53,23 +51,22 @@ const todoTaskPrompt = "In every file in the handlers folder (orders, users, sto
 //
 //	OCAK_OLLAMA_MODEL=qwen35-coder:latest go test ./internal/agent -run TodoLong -v -timeout 60m
 func TestEvalTodoLongTask(t *testing.T) {
-	model := os.Getenv("OCAK_OLLAMA_MODEL")
-	if model == "" {
-		t.Skip("set OCAK_OLLAMA_MODEL to run the long todo task against a real Ollama server")
-	}
-	prov := ollama.New(envOr("OCAK_OLLAMA_HOST", "http://127.0.0.1:11434"), model)
+	prov, model, side := longEvalProvider(t)
 	runs, _ := strconv.Atoi(envOr("OCAK_EVAL_RUNS", "1"))
 	numCtx, _ := strconv.Atoi(envOr("OCAK_TODO_NUM_CTX", "6144"))
 	passed := 0
 	for run := 1; run <= max(runs, 1); run++ {
-		if runTodoTask(t, prov, model, numCtx) {
+		if runTodoTask(t, prov, model, side, numCtx) {
 			passed++
 		}
 	}
 	t.Logf("long todo task: %d/%d passed", passed, max(runs, 1))
+	if side == "cloud" {
+		t.Logf("cloud cost: $%.4f", evalCost)
+	}
 }
 
-func runTodoTask(t *testing.T, prov *ollama.Provider, model string, numCtx int) bool {
+func runTodoTask(t *testing.T, prov provider.Provider, model, side string, numCtx int) bool {
 	dir := t.TempDir()
 	todoProject(t, dir)
 	env := tools.NewEnv(dir, 2000)
@@ -84,10 +81,11 @@ func runTodoTask(t *testing.T, prov *ollama.Provider, model string, numCtx int) 
 	req := provider.ChatRequest{
 		Model: model, NumCtx: numCtx, MaxTokens: 1024, Think: &think, KeepAlive: "10m",
 		Messages: []provider.Message{
-			{Role: provider.RoleSystem, Content: prompts.System("local", "build", dir)},
+			{Role: provider.RoleSystem, Content: evalSystemPrompt(t, "local", dir)},
 			{Role: provider.RoleUser, Content: todoTaskPrompt},
 		},
 	}
+	cloudLocal(&req, side)
 
 	read := func(name string) string {
 		data, _ := os.ReadFile(filepath.Join(dir, "handlers", name+".go"))
@@ -136,6 +134,8 @@ func runTodoTask(t *testing.T, prov *ollama.Provider, model string, numCtx int) 
 			notes = append(notes, fmt.Sprintf("after call %d: %s", len(calls), ev.Text))
 		case agent.EventTextDelta:
 			reply.WriteString(ev.Text)
+		case agent.EventUsage:
+			evalCost += ev.Usage.CostUSD
 		case agent.EventNote:
 			notes = append(notes, ev.Text)
 		case agent.EventError:
