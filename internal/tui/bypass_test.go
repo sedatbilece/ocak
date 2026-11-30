@@ -21,8 +21,36 @@ func TestTabCyclesThroughBypass(t *testing.T) {
 			t.Fatalf("mode = %s, want %s", m.cfg.General.Mode, mode)
 		}
 	}
+	// A second and third round through bypass adds no more notes.
+	for i := 0; i < 6; i++ {
+		m = press(m, tea.KeyMsg{Type: tea.KeyTab})
+	}
 	if n := strings.Count(m.renderEntries(), "bypass mode: tools run without asking"); n != 1 {
 		t.Errorf("bypass warning shown %d times", n)
+	}
+	if h := m.hintView(); !strings.Contains(h, "tab mode (build)") {
+		t.Errorf("hint does not show the mode: %q", h)
+	}
+}
+
+// TestStatusKeepsModeWhenNarrow: on the cloud side the cost block made the
+// line too wide and the mode was dropped with it (seen at ~90 columns).
+func TestStatusKeepsModeWhenNarrow(t *testing.T) {
+	s := statusInfo{Side: config.SideCloud, Model: "openai/gpt-6-luna", State: "ready", Mode: config.ModePlan,
+		ContextUsed: 1600, ContextMax: 1_050_000, Requests: 3, LastCost: 0.0012, SessionCost: 0.0043, Budget: 2,
+		CreditKnown: true, Credit: 18.62, TokPerSec: 80, CacheFrac: -1}
+	for _, w := range []int{70, 90, 120, 200} {
+		out := ansiRe.ReplaceAllString(renderStatus(s, w), "")
+		if !strings.Contains(out, " plan ") {
+			t.Errorf("width %d: mode missing in %q", w, out)
+		}
+	}
+	s.Mode = config.ModeBypass
+	if out := ansiRe.ReplaceAllString(renderStatus(s, 70), ""); !strings.Contains(out, "BYPASS") {
+		t.Errorf("BYPASS missing in %q", out)
+	}
+	if out := ansiRe.ReplaceAllString(renderStatus(s, 200), ""); !strings.Contains(out, "credit $18.62") {
+		t.Errorf("wide line lost the cost block: %q", out)
 	}
 }
 

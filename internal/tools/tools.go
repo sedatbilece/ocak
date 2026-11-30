@@ -60,7 +60,7 @@ type Env struct {
 	CheckEdits bool
 
 	mu    sync.Mutex
-	read  map[string]bool // files read this session (write requires it for existing files)
+	read  map[string]string // lower-cased path -> path of files read this session (write requires it for existing files)
 	todos []TodoItem      // the model's step list (todo tool)
 	jobs  *jobTable       // background bash jobs (jobs.go)
 }
@@ -70,19 +70,30 @@ func NewEnv(workdir string, outputLimit int) *Env {
 	if outputLimit <= 0 {
 		outputLimit = 2000
 	}
-	return &Env{Workdir: workdir, OutputLimit: outputLimit, read: map[string]bool{}}
+	return &Env{Workdir: workdir, OutputLimit: outputLimit, read: map[string]string{}}
 }
 
 func (e *Env) markRead(abs string) {
 	e.mu.Lock()
-	e.read[strings.ToLower(abs)] = true
+	e.read[strings.ToLower(abs)] = abs
 	e.mu.Unlock()
 }
 
 func (e *Env) wasRead(abs string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.read[strings.ToLower(abs)]
+	return e.read[strings.ToLower(abs)] != ""
+}
+
+// readFiles returns the files read or written this session.
+func (e *Env) readFiles() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]string, 0, len(e.read))
+	for _, p := range e.read {
+		out = append(out, p)
+	}
+	return out
 }
 
 // Resolve turns a model-supplied path into an absolute, cleaned path.

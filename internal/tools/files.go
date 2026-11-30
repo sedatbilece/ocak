@@ -174,6 +174,10 @@ func (writeTool) Run(ctx context.Context, env *Env, args map[string]any) Result 
 		return errorf("%s already exists. Read it first, then use edit for changes or write the full new content.", env.Rel(p))
 	}
 	content := str(args, "content")
+	oldLines := -1
+	if old, _, _, err := readText(p); err == nil {
+		oldLines = lineCount(old)
+	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return errorf("%v", err)
 	}
@@ -186,8 +190,17 @@ func (writeTool) Run(ctx context.Context, env *Env, args map[string]any) Result 
 		verb = "overwrote"
 	}
 	n := len(splitLines(content))
-	return env.afterEdit(ctx, p, Result{Output: fmt.Sprintf("%s %s (%s)", verb, env.Rel(p), plural(n, "line")),
-		Summary: fmt.Sprintf("%s, %s", verb, plural(n, "line"))})
+	out := fmt.Sprintf("%s %s (%s)", verb, env.Rel(p), plural(n, "line"))
+	sum := fmt.Sprintf("%s, %s", verb, plural(n, "line"))
+	if oldLines >= 0 {
+		out = fmt.Sprintf("%s %s (%s, was %d)", verb, env.Rel(p), plural(n, "line"), oldLines)
+		sum = fmt.Sprintf("%s, %d → %s", verb, oldLines, plural(n, "line"))
+	}
+	if oldLines >= 20 && n*2 < oldLines {
+		out += "\nNote: most of the old content is gone. If you meant to change only part of the file, " +
+			"write the full content again or use edit."
+	}
+	return env.afterEdit(ctx, p, Result{Output: out, Summary: sum})
 }
 
 // writeKeepingEOL writes content, keeping the existing file's line endings

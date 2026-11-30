@@ -102,21 +102,23 @@ func (bashTool) Run(ctx context.Context, env *Env, args map[string]any) Result {
 	cmd.Cancel = func() error { return killTree(cmd) }
 	cmd.WaitDelay = 3 * time.Second
 
+	snap := env.snapshotFiles(command)
 	start := time.Now()
 	err := cmd.Run()
 	took := time.Since(start).Round(100 * time.Millisecond)
 	text := strings.TrimRight(strings.ReplaceAll(out.String(), "\r\n", "\n"), "\n")
+	changes, changeSum := env.checkChanges(snap, command)
 
 	code := 0
 	var exitErr *exec.ExitError
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return Result{
-			Output:  env.truncateMiddle(text) + fmt.Sprintf("\n[timed out after %ds; the command was stopped]", timeout),
-			IsError: true, Summary: fmt.Sprintf("timed out after %ds", timeout),
+			Output:  env.truncateMiddle(text) + fmt.Sprintf("\n[timed out after %ds; the command was stopped]", timeout) + changes,
+			IsError: true, Summary: fmt.Sprintf("timed out after %ds", timeout) + changeSum,
 		}
 	case ctx.Err() != nil:
-		return Result{Output: "[cancelled by the user]", IsError: true, Summary: "cancelled"}
+		return Result{Output: "[cancelled by the user]" + changes, IsError: true, Summary: "cancelled" + changeSum}
 	case errors.As(err, &exitErr):
 		code = exitErr.ExitCode()
 	case err != nil:
@@ -126,8 +128,8 @@ func (bashTool) Run(ctx context.Context, env *Env, args map[string]any) Result {
 		text = "(no output)"
 	}
 	return Result{
-		Output:  fmt.Sprintf("exit code %d\n%s", code, env.truncateMiddle(text)),
-		Summary: fmt.Sprintf("exit %d · %s", code, took),
+		Output:  fmt.Sprintf("exit code %d\n%s", code, env.truncateMiddle(text)) + changes,
+		Summary: fmt.Sprintf("exit %d · %s", code, took) + changeSum,
 	}
 }
 

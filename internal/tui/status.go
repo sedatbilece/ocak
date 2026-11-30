@@ -127,37 +127,42 @@ func renderMainLine(s statusInfo, width int) string {
 	bar := lipgloss.NewStyle().Background(colBarBack).Foreground(levelColor(ratio)).Render(contextBar(s.ContextUsed, s.ContextMax, 10))
 	ctx := styleStatusMuted.Render(" ctx ") + bar + styleStatus.Render(" "+contextText(s.ContextUsed, s.ContextMax)+" ")
 
-	right := ""
-	if s.Streaming {
-		right += styleStatusMuted.Render(" streaming… ")
-	}
-	if !local {
-		right += renderCost(s)
-	}
-	if s.TokPerSec > 0 && !local { // local shows speed on the GPU line
-		right += styleStatus.Render(fmt.Sprintf(" %.0f tok/s ", s.TokPerSec))
-	}
+	// The mode is never dropped: Tab changes it and it decides whether
+	// tools ask for approval.
+	mode := styleStatus.Render(" ") + styleMode(s.Mode).Render(" "+string(s.Mode)+" ")
 	if s.Mode == config.ModeBypass {
 		// Impossible to miss: nothing asks for approval in this mode.
-		right += lipgloss.NewStyle().Background(colDanger).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Render(" BYPASS ")
-	} else {
-		right += styleStatusMuted.Render(" " + string(s.Mode) + " ")
+		mode = styleStatus.Render(" ") + lipgloss.NewStyle().Background(colDanger).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Render(" BYPASS ")
+	}
+	// Optional parts, dropped from the end when the line is too narrow.
+	var extras []string
+	if s.Streaming {
+		extras = append(extras, styleStatusMuted.Render(" streaming… "))
+	}
+	if !local {
+		extras = append(extras, renderCost(s))
+	}
+	if s.TokPerSec > 0 && !local { // local shows speed on the GPU line
+		extras = append(extras, styleStatus.Render(fmt.Sprintf(" %.0f tok/s ", s.TokPerSec)))
 	}
 
-	gap := width - lipgloss.Width(left) - lipgloss.Width(ctx) - lipgloss.Width(right)
+	fits := func() int {
+		return width - lipgloss.Width(left) - lipgloss.Width(ctx) - lipgloss.Width(strings.Join(extras, "")) - lipgloss.Width(mode)
+	}
+	gap := fits()
 	if gap < 1 {
-		// Too narrow: drop the context bar text first, then the right block.
+		// Too narrow: drop the context bar first, then the extras from the end.
 		ctx = styleStatus.Render(" " + contextText(s.ContextUsed, s.ContextMax) + " ")
-		gap = width - lipgloss.Width(left) - lipgloss.Width(ctx) - lipgloss.Width(right)
-		if gap < 1 {
-			right = ""
-			gap = width - lipgloss.Width(left) - lipgloss.Width(ctx)
-		}
+		gap = fits()
+	}
+	for gap < 1 && len(extras) > 0 {
+		extras = extras[:len(extras)-1]
+		gap = fits()
 	}
 	if gap < 0 {
 		gap = 0
 	}
-	line := left + ctx + styleStatus.Render(strings.Repeat(" ", gap)) + right
+	line := left + ctx + styleStatus.Render(strings.Repeat(" ", gap)) + strings.Join(extras, "") + mode
 	return lipgloss.NewStyle().MaxWidth(width).Render(line)
 }
 

@@ -87,6 +87,8 @@ type Model struct {
 	spin spinner.Model
 
 	entries []entry
+	// bypassWarned: the bypass note was shown this session (setMode).
+	bypassWarned bool
 	history []provider.Message
 
 	streaming bool
@@ -468,11 +470,13 @@ func (m *Model) toggleMode() {
 	}
 }
 
-// setMode switches the agent mode. Entering bypass leaves a visible note,
-// since nothing asks for approval from then on.
+// setMode switches the agent mode. Entering bypass the first time in a
+// session leaves a note, since nothing asks for approval from then on;
+// after that the status bar's BYPASS badge is enough (Tab cycles through it).
 func (m *Model) setMode(mode config.Mode) {
 	m.cfg.General.Mode = mode
-	if mode == config.ModeBypass {
+	if mode == config.ModeBypass && !m.bypassWarned {
+		m.bypassWarned = true
 		m.addEntry(entryWarning, "bypass mode: tools run without asking for approval. "+
 			"Rules set to deny (bash_deny, writing outside the project) still apply. Tab leaves bypass.")
 	}
@@ -571,7 +575,7 @@ func (m Model) headerView() string {
 }
 
 func (m Model) hintView() string {
-	h := "enter send · alt+enter newline · tab mode · shift+tab side · / commands"
+	h := "enter send · alt+enter newline · tab mode (" + string(m.cfg.General.Mode) + ") · shift+tab side · / commands"
 	if s := m.settings; s != nil {
 		h = "tab next tab · ↑/↓ field · ←/→ change · enter edit · ctrl+s save · esc close"
 		if s.editing {

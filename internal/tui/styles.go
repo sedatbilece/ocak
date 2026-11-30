@@ -1,6 +1,10 @@
 package tui
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/sedatbilece/ocak/internal/config"
+)
 
 // Palette. AdaptiveColor picks the light or dark value from the terminal background.
 var (
@@ -45,6 +49,15 @@ func sideStyle(local bool) lipgloss.Style {
 		c = colLocal
 	}
 	return lipgloss.NewStyle().Background(c).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Padding(0, 1)
+}
+
+// styleMode colors the status bar's mode label (bypass has its own red badge).
+func styleMode(m config.Mode) lipgloss.Style {
+	c := colAccent
+	if m == config.ModePlan {
+		c = colWarn
+	}
+	return lipgloss.NewStyle().Background(colBarBack).Foreground(c).Bold(true)
 }
 
 // levelColor maps a 0..1 usage ratio to ok/warn/danger.
