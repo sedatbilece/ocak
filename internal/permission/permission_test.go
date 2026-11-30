@@ -30,6 +30,8 @@ func TestCheck(t *testing.T) {
 		{"multiedit", map[string]any{"path": "../x.go"}, Deny},
 		{"todo", map[string]any{"list": "[ ] a"}, Allow},
 		{"write", map[string]any{"path": "../other/x.go"}, Deny},
+		{"pdf", map[string]any{"path": "report.md"}, Ask},
+		{"pdf", map[string]any{"path": "../other/report.md"}, Deny},
 		{"bash", map[string]any{"command": "go test ./..."}, Ask},
 		{"bash", map[string]any{"command": "npm run dev", "background": true}, Ask},
 		{"bash", map[string]any{"job": "job1"}, Allow},

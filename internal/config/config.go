@@ -63,6 +63,9 @@ type General struct {
 	// CheckAfterEdit runs a quick check (go vet, python/node syntax, JSON)
 	// after edit, multiedit and write and reports problems to the model.
 	CheckAfterEdit bool `toml:"check_after_edit"`
+	// PDFBrowser is the Edge/Chrome/Chromium executable the pdf tool prints
+	// with. Empty means find one (Edge ships with Windows).
+	PDFBrowser string `toml:"pdf_browser"`
 	// Provider forces a provider implementation regardless of side.
 	// Empty means "use the side's real provider"; "fake" uses the built-in demo provider.
 	Provider string `toml:"provider,omitempty"`

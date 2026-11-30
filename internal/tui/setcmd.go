@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -10,13 +11,9 @@ import (
 	"github.com/sedatbilece/ocak/internal/config"
 	"github.com/sedatbilece/ocak/internal/permission"
 	"github.com/sedatbilece/ocak/internal/provider/ollama"
+	"github.com/sedatbilece/ocak/internal/tools"
 )
 
-// knownTools are the tool names a tool list may contain. ls, webfetch and
-// todo are cloud tools that arrive with stage 6; they are accepted so a
-// config can list them already.
-var knownTools = map[string]bool{"read": true, "write": true, "edit": true, "bash": true, "grep": true,
-	"glob": true, "ls": true, "webfetch": true, "todo": true}
 
 // hostCheckMsg reports whether an Ollama address answers.
 type hostCheckMsg struct {
@@ -36,9 +33,15 @@ func checkToolList(key, value string) error {
 	if key != "local.tools" && key != "cloud.tools" {
 		return nil
 	}
+	known := tools.All()
 	for _, n := range strings.Split(value, ",") {
-		if n = strings.TrimSpace(n); n != "" && !knownTools[n] {
-			return fmt.Errorf("%s: unknown tool %q (known: read, write, edit, bash, grep, glob, ls, webfetch, todo)", key, n)
+		if n = strings.TrimSpace(n); n != "" && known[n] == nil {
+			names := make([]string, 0, len(known))
+			for k := range known {
+				names = append(names, k)
+			}
+			sort.Strings(names)
+			return fmt.Errorf("%s: unknown tool %q (known: %s)", key, n, strings.Join(names, ", "))
 		}
 	}
 	return nil

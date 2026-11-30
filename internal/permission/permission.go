@@ -98,7 +98,8 @@ func (c *Checker) Check(t tools.Tool, env *tools.Env, args map[string]any) (Deci
 	}
 
 	switch name {
-	case "write":
+	case "write", "pdf":
+		// pdf creates or replaces a file: the write setting, its own "always" grant.
 		return c.policy(name, c.cfg.Write, "")
 	case "edit", "multiedit":
 		// multiedit is several edits: same setting, same "always" grant.

@@ -1,4 +1,4 @@
-# ocak
+# ocak 🔥
 
 **Küçük yerel modellerle gerçekten çalışan bir terminal kodlama ajanı.**
 
@@ -30,6 +30,8 @@ ocak bu sorunları baştan hedef alır:
 - **Araçlar:** `read`, `grep`, `glob`, `ls`, `symbols` (kod haritası), `edit`, `multiedit`, `write`,
   `bash` (arka planda iş desteğiyle), `todo`. Düzenlemeden sonra otomatik kontrol (`go vet` / `gofmt`,
   `py_compile`, `node --check`, JSON) ve sorunlar modele geri bildirilir.
+- **PDF (isteğe bağlı araç):** `pdf` Markdown/HTML dosyasını Edge/Chrome ile çevrimdışı PDF'e çevirir;
+  `/set local.tools read,write,…,pdf` ile açılır.
 - **Modlar:** `build` (her şey, değişiklikler onaylı), `plan` (yalnız okuma), `bypass` (onaysız; yasak kuralları geçerli).
 - **İzinler:** yazma ve komutlar önce sorar; salt-okur komutlar (`git status`, `Get-ChildItem` …) sormaz;
   çalışma klasörü dışına yazma varsayılan yasak.

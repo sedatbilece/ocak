@@ -37,6 +37,7 @@ func (m *Model) newAgent() *agent.Agent {
 	}
 	m.env.OutputLimit = limit
 	m.env.CheckEdits = m.cfg.General.CheckAfterEdit
+	m.env.PDFBrowser = m.cfg.General.PDFBrowser
 	var cm *agent.ContextManager
 	switch {
 	case m.cfg.General.Side == config.SideLocal:

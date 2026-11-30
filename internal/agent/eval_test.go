@@ -18,6 +18,9 @@ type evalTask struct {
 	// verify replaces check when the outcome depends on more than the files
 	// (the reply, the commands run, a build).
 	verify func(r evalRun) bool
+	// tools are enabled on top of the tool set under test (e.g. pdf, which is
+	// not in the default lists).
+	tools []string
 }
 
 var evalTasks = []evalTask{

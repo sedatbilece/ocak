@@ -31,7 +31,7 @@ go test ./...
 |---|---|
 | `cmd/ocak/main.go` | Bayraklar, config yükleme, TUI başlatma; `main.version` ldflags ile |
 | `internal/agent/` | `loop.go` ajan döngüsü (25 adım, tekrar koruması, hatırlatma/nudge), `context.go` bütçe + compaction + token tahmini, `toolparse.go` text modu ve XML (`<function=…>`) parser |
-| `internal/tools/` | Araçlar. `tools.go` kayıt ve açıklamalar, `fuzzy.go` esnek `edit` eşleşmesi (`replaceIn`, `multiedit` de kullanır), `check.go` düzenleme sonrası kontrol, `jobs.go` arka plan `bash`, `encoding.go` UTF-16/BOM, `leftover.go` yarım yeniden adlandırma uyarısı, `integrity.go` `bash` sonrası dosya biçimi geri yükleme ve satır sayısı bildirimi, `pschain.go` PowerShell 5.1 için `&&`/`||` çevirisi |
+| `internal/tools/` | Araçlar. `tools.go` kayıt ve açıklamalar, `fuzzy.go` esnek `edit` eşleşmesi (`replaceIn`, `multiedit` de kullanır), `check.go` düzenleme sonrası kontrol, `jobs.go` arka plan `bash`, `encoding.go` UTF-16/BOM, `leftover.go` yarım yeniden adlandırma uyarısı, `integrity.go` `bash` sonrası dosya biçimi geri yükleme ve satır sayısı bildirimi, `pschain.go` PowerShell 5.1 için `&&`/`||` çevirisi, `pdf.go` + `pdf_browser.go` Markdown/HTML → PDF (Edge/Chrome headless; varsayılan listelerde yok) |
 | `internal/permission/` | İzin kuralları; `readonly.go` onaysız salt-okur `bash` tespiti |
 | `internal/provider/` | Ortak arayüz (`provider.go`), `ollama/` native API istemcisi + VRAM, `openrouter/` OpenAI uyumlu SSE istemcisi (araç çağrısı birleştirme, ID yeniden numaralama, `cache_control`, katalog önbelleği, kredi), `fake/` sahte sağlayıcı |
 | `internal/secret/` | OpenRouter key'i: Windows DPAPI ile şifreli `openrouter.key` (config'in yanında); `/key` yazar |
@@ -100,6 +100,8 @@ $env:OCAK_LIVE = "1"; go test ./internal/tui -run Live -v -timeout 10m
 | `OCAK_EVAL_PROFILE` | `local`: bulut modelini yerel prompt, araç ve bağlam ayarlarıyla koştur (Ollama yokken `qwen/qwen3.5-9b` = qwen35-coder vekili) |
 | `OCAK_EVAL_PROMPT` | System prompt şablonu dosyası (`internal/agent/testdata/prompts/`, A = Aşama 6 prompt'u) |
 | `OCAK_EVAL_SET` | `base` (Aşama 2'nin 10 görevi), `hard` (ortama bağlı 6 görev) ya da `all` |
+| `OCAK_EVAL_KEEP` | Her görevin başlangıç (`before/`) ve bitiş (`after/`) dosyalarını bu klasöre kopyalar |
+| `OCAK_PDF_REAL` | `pdf` aracını gerçek Edge/Chrome ile dener (`go test ./internal/tools -run RealPDF`); PDF eval'i: `-run TestEvalPDF` |
 | `OCAK_LIVE`, `OCAK_SPILL_MODEL` | Canlı TUI testi ve taşma testinde kullanılacak model |
 
 ## Bulut (OpenRouter) ile ilgili bilinmesi gerekenler

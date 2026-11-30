@@ -293,6 +293,8 @@ func Fields() []Field {
 			func(c *Config) *[]string { return &c.Cloud.Tools }),
 		boolField("Tools", "general.check_after_edit", "Check after edit", "run go vet / syntax checks after edits and tell the model about problems",
 			func(c *Config) *bool { return &c.General.CheckAfterEdit }),
+		strField("Tools", "general.pdf_browser", "PDF browser", "Edge or Chrome the pdf tool prints with; empty = find it",
+			func(c *Config) *string { return &c.General.PDFBrowser }),
 		listField("Tools", "permissions.bash_deny", "Blocked commands", "bash commands containing any of these are refused",
 			func(c *Config) *[]string { return &c.Permissions.BashDeny }),
 

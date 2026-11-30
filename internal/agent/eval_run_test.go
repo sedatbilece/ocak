@@ -148,6 +148,7 @@ func runTask(t *testing.T, prov provider.Provider, model, side string, task eval
 	if profile == "cloud" {
 		names, limit = config.Default().Cloud.Tools, 10000
 	}
+	names = append(append([]string(nil), names...), task.tools...)
 	env := tools.NewEnv(dir, limit)
 	env.CheckEdits = config.Default().General.CheckAfterEdit
 	numCtx, _ := strconv.Atoi(envOr("OCAK_EVAL_NUM_CTX", "16384"))
@@ -229,6 +230,9 @@ func runTask(t *testing.T, prov provider.Provider, model, side string, task eval
 		}
 	}
 
+	if keep := os.Getenv("OCAK_EVAL_KEEP"); keep != "" {
+		keepTaskDir(t, keep, task, dir)
+	}
 	read := func(name string) string {
 		data, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
 		return string(data)
@@ -404,5 +408,39 @@ func longEvalProvider(t *testing.T) (provider.Provider, string, string) {
 func cloudLocal(req *provider.ChatRequest, side string) {
 	if side == "cloud" {
 		req.Think, req.KeepAlive, req.Reasoning = nil, "", "off"
+	}
+}
+
+// keepTaskDir saves a task's starting files (before/) and its directory after
+// the run (after/) under OCAK_EVAL_KEEP/<task>-<n>, to look at the results.
+func keepTaskDir(t *testing.T, root string, task evalTask, dir string) {
+	t.Helper()
+	n := 1
+	for ; ; n++ {
+		if _, err := os.Stat(filepath.Join(root, fmt.Sprintf("%s-%d", task.name, n))); os.IsNotExist(err) {
+			break
+		}
+	}
+	base := filepath.Join(root, fmt.Sprintf("%s-%d", task.name, n))
+	for name, content := range task.files {
+		p := filepath.Join(base, "before", filepath.FromSlash(name))
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(content), 0o644)
+	}
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		out := filepath.Join(base, "after", rel)
+		os.MkdirAll(filepath.Dir(out), 0o755)
+		return os.WriteFile(out, data, 0o644)
+	})
+	if err != nil {
+		t.Logf("keep %s: %v", base, err)
 	}
 }

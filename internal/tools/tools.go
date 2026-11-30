@@ -61,8 +61,11 @@ type Env struct {
 	// CheckEdits runs a quick language check after edit, multiedit and
 	// write and appends its problems to the result (check.go).
 	CheckEdits bool
+	// PDFBrowser is the browser the pdf tool prints with (general.pdf_browser);
+	// empty means find Edge, Chrome or Chromium.
+	PDFBrowser string
 
-	mu    sync.Mutex
+	mu   sync.Mutex
 	read  map[string]string // lower-cased path -> path of files read this session (write requires it for existing files)
 	todos []TodoItem        // the model's step list (todo tool)
 	jobs  *jobTable         // background bash jobs (jobs.go)
@@ -179,7 +182,7 @@ func (e *Env) Truncate(out, hint string) string {
 
 // All returns every implemented tool, keyed by name.
 func All() map[string]Tool {
-	ts := []Tool{readTool{}, writeTool{}, editTool{}, bashTool{}, grepTool{}, globTool{}, todoTool{}, multiEditTool{}, lsTool{}, symbolsTool{}, webfetchTool{}}
+	ts := []Tool{readTool{}, writeTool{}, editTool{}, bashTool{}, grepTool{}, globTool{}, todoTool{}, multiEditTool{}, lsTool{}, symbolsTool{}, webfetchTool{}, pdfTool{}}
 	m := make(map[string]Tool, len(ts))
 	for _, t := range ts {
 		m[t.Name()] = t
@@ -207,7 +210,7 @@ func Select(names []string, readOnly bool) []Tool {
 }
 
 func order(name string) int {
-	for i, n := range []string{"read", "ls", "symbols", "grep", "glob", "edit", "multiedit", "write", "bash", "webfetch", "todo"} {
+	for i, n := range []string{"read", "ls", "symbols", "grep", "glob", "edit", "multiedit", "write", "pdf", "bash", "webfetch", "todo"} {
 		if n == name {
 			return i
 		}
