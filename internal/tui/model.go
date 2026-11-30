@@ -63,6 +63,7 @@ const (
 type entry struct {
 	kind entryKind
 	text string
+	diff string // a file tool's change, shown under its line (PLAN.md 7.2)
 }
 
 // Layout constants.
@@ -89,7 +90,9 @@ type Model struct {
 	entries []entry
 	// bypassWarned: the bypass note was shown this session (setMode).
 	bypassWarned bool
-	history []provider.Message
+	// quitArmed: Ctrl+C was pressed on an empty input; another one quits.
+	quitArmed bool
+	history   []provider.Message
 
 	streaming bool
 	streamID  int
@@ -182,10 +185,9 @@ func New(opts Options) Model {
 		spillWarned: map[string]bool{},
 		spillWaits:  map[string]int{},
 	}
-	m.entries = append(m.entries, entry{entryNote,
-		fmt.Sprintf("ocak %s · provider: %s · type /help for commands", opts.Version, m.prov.Name())})
+	m.entries = append(m.entries, entry{kind: entryNote, text: fmt.Sprintf("ocak %s · provider: %s · type /help for commands", opts.Version, m.prov.Name())})
 	if opts.Notice != "" {
-		m.entries = append(m.entries, entry{entryNote, opts.Notice})
+		m.entries = append(m.entries, entry{kind: entryNote, text: opts.Notice})
 	}
 	if m.cfg.General.Side == config.SideCloud {
 		m.cloudNotice()
@@ -293,6 +295,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, c
 
 	case tea.KeyMsg:
+		if msg.Type == tea.KeyCtrlC {
+			if c, done := m.handleCtrlC(); done {
+				return m, c
+			}
+			msg = tea.KeyMsg{Type: tea.KeyEsc} // an open dialog closes as with esc
+		} else {
+			m.quitArmed = false
+		}
 		if m.settings != nil {
 			return m.handleSettingsKey(msg)
 		}
@@ -317,9 +327,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		switch msg.String() {
-		case "ctrl+c":
-			m.stopStream("")
-			return m, tea.Quit
 		case "esc":
 			if m.streaming {
 				m.stopStream("stopped")
@@ -458,6 +465,31 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 	return *m, nil
 }
 
+// handleCtrlC (PLAN.md 7.5): Ctrl+C never quits by accident. It closes an
+// open dialog (done is false: the caller treats it as esc), stops a reply,
+// clears the input, and only then quits on a second press in a row.
+func (m *Model) handleCtrlC() (tea.Cmd, bool) {
+	if m.settings != nil || m.ask != nil || m.keyDlg != nil || m.profile != nil || m.picker != nil || m.confirm != nil {
+		m.quitArmed = false
+		return nil, false
+	}
+	switch {
+	case m.streaming:
+		m.quitArmed = false
+		m.stopStream("stopped")
+	case m.ta.Value() != "":
+		m.quitArmed = false
+		m.ta.Reset()
+	case m.quitArmed:
+		m.stopStream("")
+		return tea.Quit, true
+	default:
+		m.quitArmed = true
+	}
+	m.refresh(false)
+	return nil, true
+}
+
 // toggleMode cycles build → plan → bypass → build (Tab).
 func (m *Model) toggleMode() {
 	switch m.cfg.General.Mode {
@@ -485,7 +517,7 @@ func (m *Model) setMode(mode config.Mode) {
 // --- helpers ----------------------------------------------------------------
 
 func (m *Model) addEntry(k entryKind, text string) {
-	m.entries = append(m.entries, entry{k, text})
+	m.entries = append(m.entries, entry{kind: k, text: text})
 	m.refresh(true)
 }
 
@@ -540,6 +572,9 @@ func (m Model) renderEntries() string {
 			b.WriteString(styleAssistant.Width(w).Render(strings.TrimSpace(e.text)))
 		case entryTool:
 			b.WriteString(styleTool.Width(w).Render(e.text))
+			if e.diff != "" {
+				b.WriteString("\n" + renderDiff(e.diff, w, chatDiffLines))
+			}
 		case entryToolError:
 			b.WriteString(styleToolError.Width(w).Render(e.text))
 		case entryNote:
@@ -585,7 +620,10 @@ func (m Model) hintView() string {
 		len(m.slashMenu()) > 0 {
 		h = "↑/↓ select · tab complete · enter run · esc close"
 	} else if m.streaming {
-		h = "esc stop · ctrl+c quit"
+		h = "esc or ctrl+c stop"
+	}
+	if m.quitArmed {
+		h = "press ctrl+c again to quit (or /exit)"
 	}
 	return styleHint.MaxWidth(m.width).Render(" " + h)
 }

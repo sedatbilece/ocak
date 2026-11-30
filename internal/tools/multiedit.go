@@ -137,6 +137,11 @@ func (t multiEditTool) Preview(env *Env, args map[string]any) string {
 	if res != nil {
 		return ""
 	}
+	return stepsDiff(steps)
+}
+
+// stepsDiff is one diff of every edit's hunk, in order.
+func stepsDiff(steps []string) string {
 	var hunks []string
 	for i := 1; i < len(steps); i++ {
 		hunks = append(hunks, diffPreview(steps[i-1], steps[i]))
@@ -174,6 +179,7 @@ func (t multiEditTool) Run(ctx context.Context, env *Env, args map[string]any) R
 		Output: fmt.Sprintf("edited %s: %s applied (+%d -%d lines)", env.Rel(p), plural(n, "edit"), added, removed) +
 			leftoverNote(after, env.Rel(p), pairs...),
 		Summary: fmt.Sprintf("%s, +%d -%d", plural(n, "edit"), added, removed),
+		Diff:    stepsDiff(steps),
 	})
 }
 

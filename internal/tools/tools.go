@@ -43,6 +43,9 @@ type Result struct {
 	IsError bool
 	// Summary is a short line for the UI, e.g. "200 lines" or "exit 1".
 	Summary string
+	// Diff is the change a file tool made, for the UI only (diffPreview
+	// format); it is not sent to the model.
+	Diff string
 }
 
 func errorf(format string, a ...any) Result {
@@ -61,8 +64,8 @@ type Env struct {
 
 	mu    sync.Mutex
 	read  map[string]string // lower-cased path -> path of files read this session (write requires it for existing files)
-	todos []TodoItem      // the model's step list (todo tool)
-	jobs  *jobTable       // background bash jobs (jobs.go)
+	todos []TodoItem        // the model's step list (todo tool)
+	jobs  *jobTable         // background bash jobs (jobs.go)
 }
 
 // NewEnv returns an environment rooted at workdir.

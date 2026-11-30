@@ -173,8 +173,6 @@ func (m *Model) handleProfileKey(k tea.KeyMsg) (Model, tea.Cmd) {
 	case tea.KeyEsc:
 		m.closeProfile()
 		m.addEntry(entryNote, "settings for "+p.id+" unchanged")
-	case tea.KeyCtrlC:
-		return *m, tea.Quit
 	case tea.KeyEnter:
 		m.closeProfile()
 		m.applyProfile(p)

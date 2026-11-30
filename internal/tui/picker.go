@@ -191,8 +191,6 @@ func (m *Model) handlePickerKey(k tea.KeyMsg) (Model, tea.Cmd) {
 				m.toggleFavorite(mi.ID)
 			}
 		}
-	case tea.KeyCtrlC:
-		return *m, tea.Quit
 	case tea.KeyEnter:
 		mi, ok := p.selected()
 		if !ok {

@@ -196,9 +196,6 @@ func (s *settingsScreen) step(f config.Field, dir int) tea.Cmd {
 
 func (m *Model) handleSettingsKey(k tea.KeyMsg) (Model, tea.Cmd) {
 	s := m.settings
-	if k.String() == "ctrl+c" {
-		return *m, tea.Quit
-	}
 	if s.editing {
 		switch k.Type {
 		case tea.KeyEnter:

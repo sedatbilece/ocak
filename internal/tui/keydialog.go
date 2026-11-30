@@ -82,8 +82,6 @@ func (m *Model) handleKeyDialogKey(k tea.KeyMsg) (Model, tea.Cmd) {
 		m.closeKeyDialog()
 		m.addEntry(entryNote, "key entry cancelled")
 		return *m, nil
-	case tea.KeyCtrlC:
-		return *m, tea.Quit
 	case tea.KeyEnter:
 		key := strings.TrimSpace(d.input.Value())
 		if key == "" {

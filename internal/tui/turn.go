@@ -200,15 +200,20 @@ func (m *Model) showToolResult(ev agent.Event) {
 	}
 	// Multi-line summaries (the todo list) are indented under the mark.
 	summary = strings.ReplaceAll(summary, "\n", "\n"+strings.Repeat(" ", 2+lipgloss.Width(mark)))
+	diff := ""
+	if !r.IsError {
+		diff = r.Diff
+	}
 	n := len(m.entries)
 	if m.toolRunning && n > 0 && m.entries[n-1].kind == entryTool && m.entries[n-1].text == "⏺ "+ev.Describe {
-		m.entries[n-1] = entry{kind, "⏺ " + ev.Describe + "\n  " + mark + summary}
+		m.entries[n-1] = entry{kind: kind, text: "⏺ " + ev.Describe + "\n  " + mark + summary, diff: diff}
 		m.toolRunning = false
 		m.refresh(true)
 		return
 	}
 	m.toolRunning = false
-	m.addEntry(kind, "⏺ "+ev.Describe+"\n  "+mark+summary)
+	m.entries = append(m.entries, entry{kind: kind, text: "⏺ " + ev.Describe + "\n  " + mark + summary, diff: diff})
+	m.refresh(true)
 }
 
 // finishStream resets stream state after the turn ends or is stopped.
@@ -277,7 +282,7 @@ func (m *Model) appendAssistant(s string) {
 		m.entries[n-1].text += s
 		return
 	}
-	m.entries = append(m.entries, entry{entryAssistant, s})
+	m.entries = append(m.entries, entry{kind: entryAssistant, text: s})
 }
 
 // lastIsText reports whether the conversation ends with visible reply text
@@ -301,9 +306,6 @@ func (m *Model) handleAskKey(k tea.KeyMsg) (Model, tea.Cmd) {
 		ans = agent.AnswerAlways
 	case "esc":
 		ans = agent.AnswerStop
-	case "ctrl+c":
-		m.stopStream("")
-		return *m, tea.Quit
 	default:
 		return *m, nil
 	}
@@ -334,17 +336,7 @@ func (m Model) askView(width int) string {
 			more := len(lines) - askPreviewLines
 			lines = append(lines[:askPreviewLines], fmt.Sprintf("… %d more lines", more))
 		}
-		for i, l := range lines {
-			switch {
-			case strings.HasPrefix(l, "+ "):
-				lines[i] = styleDiffAdd.Render(l)
-			case strings.HasPrefix(l, "- "):
-				lines[i] = styleDiffDel.Render(l)
-			default:
-				lines[i] = styleHint.Render(l)
-			}
-		}
-		body += "\n" + strings.Join(lines, "\n")
+		body += "\n" + colorDiff(lines)
 	}
 	keys := styleHint.Render("[y] yes   [n] no   [a] always (this session)   [esc] no, and stop")
 	box := styleInputBox.BorderForeground(colWarn).Width(width - 2)
@@ -356,4 +348,37 @@ func firstLineOf(s string) string {
 		return s[:i]
 	}
 	return s
+}
+
+// chatDiffLines limits the diff shown under a file tool's line in the chat.
+const chatDiffLines = 20
+
+// renderDiff draws a file tool's diff under its line in the chat, indented
+// and cut to maxLines.
+func renderDiff(diff string, width, maxLines int) string {
+	lines := strings.Split(diff, "\n")
+	if len(lines) > maxLines {
+		more := len(lines) - maxLines
+		lines = append(lines[:maxLines], fmt.Sprintf("… %d more lines", more))
+	}
+	for i, l := range lines {
+		lines[i] = lipgloss.NewStyle().MaxWidth(width - 4).Render(l)
+	}
+	return lipgloss.NewStyle().PaddingLeft(4).Render(colorDiff(lines))
+}
+
+// colorDiff colors diffPreview lines: added green, removed red, the rest muted.
+func colorDiff(lines []string) string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		switch {
+		case strings.HasPrefix(l, "+ "):
+			out[i] = styleDiffAdd.Render(l)
+		case strings.HasPrefix(l, "- "):
+			out[i] = styleDiffDel.Render(l)
+		default:
+			out[i] = styleHint.Render(l)
+		}
+	}
+	return strings.Join(out, "\n")
 }

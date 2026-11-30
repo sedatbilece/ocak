@@ -262,7 +262,8 @@ Keys
   Shift+Tab         switch side local ↔ cloud
   Esc               stop the current reply or tool
   PgUp/PgDn         scroll the conversation
-  Ctrl+C            quit
+  Ctrl+C            close a dialog, stop the reply or clear the input;
+                    twice on an empty input quits (or /exit)
 
 Tools
   build mode:  read, ls, symbols, grep, glob, edit, multiedit, write, bash, todo

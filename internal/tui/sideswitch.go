@@ -180,8 +180,6 @@ func (m *Model) handleConfirmKey(k tea.KeyMsg) (Model, tea.Cmd) {
 	case "esc", "c", "C":
 		m.closeConfirm()
 		m.addEntry(entryNote, "switch cancelled; still on local")
-	case "ctrl+c":
-		return *m, tea.Quit
 	}
 	return *m, nil
 }

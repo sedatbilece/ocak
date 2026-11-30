@@ -174,9 +174,9 @@ func (writeTool) Run(ctx context.Context, env *Env, args map[string]any) Result 
 		return errorf("%s already exists. Read it first, then use edit for changes or write the full new content.", env.Rel(p))
 	}
 	content := str(args, "content")
-	oldLines := -1
+	oldLines, oldText := -1, ""
 	if old, _, _, err := readText(p); err == nil {
-		oldLines = lineCount(old)
+		oldLines, oldText = lineCount(old), strings.ReplaceAll(old, "\r\n", "\n")
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return errorf("%v", err)
@@ -200,7 +200,8 @@ func (writeTool) Run(ctx context.Context, env *Env, args map[string]any) Result 
 		out += "\nNote: most of the old content is gone. If you meant to change only part of the file, " +
 			"write the full content again or use edit."
 	}
-	return env.afterEdit(ctx, p, Result{Output: out, Summary: sum})
+	return env.afterEdit(ctx, p, Result{Output: out, Summary: sum,
+		Diff: diffPreview(oldText, strings.ReplaceAll(content, "\r\n", "\n"))})
 }
 
 // writeKeepingEOL writes content, keeping the existing file's line endings
@@ -359,6 +360,7 @@ func (t editTool) Run(ctx context.Context, env *Env, args map[string]any) Result
 		Output: fmt.Sprintf("edited %s (+%d -%d lines)", env.Rel(p), added, removed) +
 			leftoverNote(after, env.Rel(p), str(args, "old"), str(args, "new")),
 		Summary: fmt.Sprintf("+%d -%d", added, removed),
+		Diff:    diffPreview(before, after),
 	})
 }
 
