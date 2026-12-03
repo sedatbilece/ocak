@@ -137,19 +137,19 @@ func (t multiEditTool) Preview(env *Env, args map[string]any) string {
 	if res != nil {
 		return ""
 	}
-	return stepsDiff(steps)
+	return stepsDiff(steps, diffMaxLines)
 }
 
 // stepsDiff is one diff of every edit's hunk, in order.
-func stepsDiff(steps []string) string {
+func stepsDiff(steps []string, maxLines int) string {
 	var hunks []string
 	for i := 1; i < len(steps); i++ {
-		hunks = append(hunks, diffPreview(steps[i-1], steps[i]))
+		hunks = append(hunks, diffLimited(steps[i-1], steps[i], maxLines))
 	}
 	lines := strings.Split(strings.Join(hunks, "\n"), "\n")
-	if len(lines) > diffMaxLines {
-		more := len(lines) - diffMaxLines
-		lines = append(lines[:diffMaxLines], fmt.Sprintf("… %d more lines", more))
+	if len(lines) > maxLines {
+		more := len(lines) - maxLines
+		lines = append(lines[:maxLines], fmt.Sprintf("… %d more lines", more))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -179,7 +179,7 @@ func (t multiEditTool) Run(ctx context.Context, env *Env, args map[string]any) R
 		Output: fmt.Sprintf("edited %s: %s applied (+%d -%d lines)", env.Rel(p), plural(n, "edit"), added, removed) +
 			leftoverNote(after, env.Rel(p), pairs...),
 		Summary: fmt.Sprintf("%s, +%d -%d", plural(n, "edit"), added, removed),
-		Diff:    stepsDiff(steps),
+		Diff:    stepsDiff(steps, resultDiffMaxLines),
 	})
 }
 

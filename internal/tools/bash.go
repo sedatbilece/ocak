@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -98,13 +99,22 @@ func (bashTool) Run(ctx context.Context, env *Env, args map[string]any) Result {
 	cmd.Env = filteredEnv(os.Environ())
 	cmd.Stdin = nil
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	var w io.Writer = &out
+	var live *progressWriter
+	if fn := progressFrom(ctx); fn != nil {
+		live = &progressWriter{fn: fn}
+		w = io.MultiWriter(&out, live)
+	}
+	cmd.Stdout, cmd.Stderr = w, w // one writer: exec uses a single pipe
 	cmd.Cancel = func() error { return killTree(cmd) }
 	cmd.WaitDelay = 3 * time.Second
 
 	snap := env.snapshotFiles(command)
 	start := time.Now()
 	err := cmd.Run()
+	if live != nil {
+		live.Flush()
+	}
 	took := time.Since(start).Round(100 * time.Millisecond)
 	text := strings.TrimRight(strings.ReplaceAll(out.String(), "\r\n", "\n"), "\n")
 	changes, changeSum := env.checkChanges(snap, command)

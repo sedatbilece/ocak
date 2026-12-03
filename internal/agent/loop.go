@@ -62,10 +62,11 @@ const (
 	EventToolResult // a tool call finished
 	EventPermission // the user must answer Permission.Reply
 	EventUsage
-	EventError     // a fatal error; the turn ends
-	EventNote      // something the user should know; the turn continues
-	EventWarning   // a problem the user should see (e.g. the prompt was truncated)
-	EventCompacted // the history was compacted; History replaces it
+	EventError      // a fatal error; the turn ends
+	EventNote       // something the user should know; the turn continues
+	EventWarning    // a problem the user should see (e.g. the prompt was truncated)
+	EventCompacted  // the history was compacted; History replaces it
+	EventToolOutput // live output of the running tool (Text is the new piece)
 )
 
 // Event is one item of a turn.
@@ -363,7 +364,8 @@ func (a *Agent) runCall(t *turn, call provider.ToolCall) (res tools.Result, end 
 	if !t.send(Event{Kind: EventToolStart, Call: &c, Describe: desc}) {
 		return tools.Result{}, true
 	}
-	res = tl.Run(t.ctx, a.Env, call.Arguments)
+	live := tools.WithProgress(t.ctx, func(text string) { t.send(Event{Kind: EventToolOutput, Text: text}) })
+	res = tl.Run(live, a.Env, call.Arguments)
 	t.send(Event{Kind: EventToolResult, Call: &c, Describe: desc, Result: &res})
 	return res, false
 }

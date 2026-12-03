@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -140,9 +141,18 @@ func (m *Model) handleStream(msg streamEventMsg) (Model, tea.Cmd) {
 	case agent.EventMessage:
 		m.history = append(m.history, *ev.Message)
 		m.pendingText = ""
+	case agent.EventThinkingDelta:
+		m.appendThinking(ev.Text)
 	case agent.EventToolStart:
-		m.addEntry(entryTool, "⏺ "+ev.Describe)
+		e := entry{kind: entryTool, text: "⏺ " + ev.Describe, start: time.Now()}
+		if ev.Call != nil {
+			e.tool = ev.Call.Name
+		}
+		m.entries = append(m.entries, e)
 		m.toolRunning = true
+		m.refresh(true)
+	case agent.EventToolOutput:
+		m.appendLive(ev.Text)
 	case agent.EventToolResult:
 		m.showToolResult(ev)
 	case agent.EventPermission:
@@ -195,9 +205,20 @@ func (m *Model) showToolResult(ev agent.Event) {
 	if r.IsError {
 		kind, mark = entryToolError, "⎿ ✗ "
 	}
+	tool := ""
+	if ev.Call != nil {
+		tool = ev.Call.Name
+	}
 	summary := r.Summary
 	if summary == "" {
 		summary = firstLineOf(r.Output)
+	}
+	if r.IsError && tool != "bash" {
+		// The whole message, not its first 100 characters (#7); bash
+		// errors keep their summary and show the command's output.
+		if msg := toolBody(entry{output: r.Output}); msg != "" {
+			summary = strings.Join(headLines(strings.Split(msg, "\n"), errorLines), "\n")
+		}
 	}
 	// Multi-line summaries (the todo list) are indented under the mark.
 	summary = strings.ReplaceAll(summary, "\n", "\n"+strings.Repeat(" ", 2+lipgloss.Width(mark)))
@@ -205,15 +226,17 @@ func (m *Model) showToolResult(ev agent.Event) {
 	if !r.IsError {
 		diff = r.Diff
 	}
+	done := entry{kind: kind, text: "⏺ " + ev.Describe + "\n  " + mark + summary, diff: diff, tool: tool, output: r.Output}
 	n := len(m.entries)
 	if m.toolRunning && n > 0 && m.entries[n-1].kind == entryTool && m.entries[n-1].text == "⏺ "+ev.Describe {
-		m.entries[n-1] = entry{kind: kind, text: "⏺ " + ev.Describe + "\n  " + mark + summary, diff: diff}
+		done.start = m.entries[n-1].start
+		m.entries[n-1] = done
 		m.toolRunning = false
 		m.refresh(true)
 		return
 	}
 	m.toolRunning = false
-	m.entries = append(m.entries, entry{kind: kind, text: "⏺ " + ev.Describe + "\n  " + mark + summary, diff: diff})
+	m.entries = append(m.entries, done)
 	m.refresh(true)
 }
 

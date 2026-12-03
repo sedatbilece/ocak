@@ -201,7 +201,7 @@ func (writeTool) Run(ctx context.Context, env *Env, args map[string]any) Result 
 			"write the full content again or use edit."
 	}
 	return env.afterEdit(ctx, p, Result{Output: out, Summary: sum,
-		Diff: diffPreview(oldText, strings.ReplaceAll(content, "\r\n", "\n"))})
+		Diff: diffLimited(oldText, strings.ReplaceAll(content, "\r\n", "\n"), resultDiffMaxLines)})
 }
 
 // writeKeepingEOL writes content, keeping the existing file's line endings
@@ -360,7 +360,7 @@ func (t editTool) Run(ctx context.Context, env *Env, args map[string]any) Result
 		Output: fmt.Sprintf("edited %s (+%d -%d lines)", env.Rel(p), added, removed) +
 			leftoverNote(after, env.Rel(p), str(args, "old"), str(args, "new")),
 		Summary: fmt.Sprintf("+%d -%d", added, removed),
-		Diff:    diffPreview(before, after),
+		Diff:    diffLimited(before, after, resultDiffMaxLines),
 	})
 }
 

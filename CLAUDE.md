@@ -31,18 +31,18 @@ go test ./...
 |---|---|
 | `cmd/ocak/main.go` | Bayraklar, config yükleme, TUI başlatma; `main.version` ldflags ile |
 | `internal/agent/` | `loop.go` ajan döngüsü (25 adım, tekrar koruması, hatırlatma/nudge), `context.go` bütçe + compaction + token tahmini, `toolparse.go` text modu ve XML (`<function=…>`) parser |
-| `internal/tools/` | Araçlar. `tools.go` kayıt ve açıklamalar, `fuzzy.go` esnek `edit` eşleşmesi (`replaceIn`, `multiedit` de kullanır), `check.go` düzenleme sonrası kontrol, `jobs.go` arka plan `bash`, `encoding.go` UTF-16/BOM, `leftover.go` yarım yeniden adlandırma uyarısı, `integrity.go` `bash` sonrası dosya biçimi geri yükleme ve satır sayısı bildirimi, `pschain.go` PowerShell 5.1 için `&&`/`||` çevirisi, `pdf.go` + `pdf_browser.go` Markdown/HTML → PDF (Edge/Chrome headless; varsayılan listelerde yok) |
+| `internal/tools/` | Araçlar. `tools.go` kayıt ve açıklamalar, `fuzzy.go` esnek `edit` eşleşmesi (`replaceIn`, `multiedit` de kullanır), `check.go` düzenleme sonrası kontrol, `jobs.go` arka plan `bash`, `encoding.go` UTF-16/BOM, `leftover.go` yarım yeniden adlandırma uyarısı, `integrity.go` `bash` sonrası dosya biçimi geri yükleme ve satır sayısı bildirimi, `pschain.go` PowerShell 5.1 için `&&`/`||` çevirisi, `pdf.go` + `pdf_browser.go` Markdown/HTML → PDF (Edge/Chrome headless; varsayılan listelerde yok), `progress.go` çalışan aracın canlı çıktısı (`WithProgress`) |
 | `internal/permission/` | İzin kuralları; `readonly.go` onaysız salt-okur `bash` tespiti |
 | `internal/provider/` | Ortak arayüz (`provider.go`), `ollama/` native API istemcisi + VRAM, `openrouter/` OpenAI uyumlu SSE istemcisi (araç çağrısı birleştirme, ID yeniden numaralama, `cache_control`, katalog önbelleği, kredi), `fake/` sahte sağlayıcı |
 | `internal/secret/` | OpenRouter key'i: Windows DPAPI ile şifreli `openrouter.key` (config'in yanında); `/key` yazar |
 | `internal/telemetry/` | `nvidia-smi -lms` ile GPU izleme |
 | `internal/config/` | TOML şeması ve varsayılanlar; `fields.go` = `/settings`, `/set`, `/get`'in tek alan tablosu |
-| `internal/tui/` | bubbletea arayüzü: sohbet, durum çubuğu, `/model` seçici + profil paneli, `/settings`, `/tokens`, taraf geçişi |
+| `internal/tui/` | bubbletea arayüzü: sohbet, durum çubuğu, `/model` seçici + profil paneli, `/settings`, `/tokens`, taraf geçişi; `render_tool.go` araç blokları, canlı çıktı, düşünme, Ctrl+O açık görünüm, çıkışta konuşma dökümü |
 | `prompts/` | `go:embed` ile gömülen system prompt'lar (`local_*.md`, `cloud_*.md`); `Render` yer tutucuları doldurur, sondaki `<env>` bloğu (OS, kabuk, tarih, dizin, git) oturum boyunca sabit |
 
 ## Değişmez sınırlar (testlerle korunuyor)
 
-- **Prompt bütçesi:** "merhaba" + system prompt + araç tanımları ≤ **2.000 token** (son Ollama ölçümü ~1.614; 7.3 prompt'u ~40 token ekledi, yeniden ölçülmedi).
+- **Prompt bütçesi:** "merhaba" + system prompt + araç tanımları ≤ **2.000 token** (son Ollama ölçümü 1.680, qwen35-coder, 02.12.2026).
 - **Araç açıklamaları:** `TestLocalToolDescriptionsBudget` toplam ≤ **600** (şu an ~594). Yeni araç eklemek
   için önce mevcut açıklamalardan yer açmak gerekir; prompt'ta zaten yazan talimatı açıklamada tekrarlama.
 - **Config ↔ alan tablosu:** config dosyasındaki her anahtarın `config.Fields`'ta bir alanı olmalı (test denetler).
@@ -125,7 +125,8 @@ $env:OCAK_EVAL_CLOUD_MODEL = "qwen/qwen3.5-9b"; $env:OCAK_EVAL_PROFILE = "local"
 
 Güncel liste `docs/KARARLAR.md` → "Açık konular (5b, güncel)" ve Aşama 6–7 satırları. Özetle: qwen35-coder `todo`'yu
 kullanmıyor, küçük bağlamda "hepsini oku, sonra düzenle" yeniden okuma döngüsüne giriyor, Ollama qwen3.5 parser
-hatasının sıklığı ölçülmedi. 7.3 prompt'ları OpenRouter `qwen/qwen3.5-9b` ile ölçüldü; yerel `qwen35-coder` ile ve
-"merhaba" token sayısıyla doğrulanmadı. Bulut prompt'u (CD) ölçülmedi. Prompt değişikliği yapmadan önce
+hatasının sıklığı ölçülmedi. 7.3 prompt'ları yerel `qwen35-coder` ile de doğrulandı (32K 15,7/16, 48K 16,0/16; eski prompt 15,0). Bulut prompt'u (CD) ölçülmedi. Prompt değişikliği yapmadan önce
 `docs/PROMPT-ANALIZ.md`'yi oku: yeni kural ancak ölçülmüş bir hataya karşılık gelirse eklenir; karar zayıf modelle
 (qwen3.5-9b, DeepSeek-flash) verilir, Luna tavanda. Aşama 7'de kalan: 7.4 tema, `/doctor`, oturuma devam, build.
+Araştırılmış ama uygulanmamış iyileştirmeler (edit ipucu, tekrar uyarısı, örnekleme ayarları, aday modeller):
+[docs/IYILESTIRME-ONERILERI.md](docs/IYILESTIRME-ONERILERI.md).

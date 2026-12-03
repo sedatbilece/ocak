@@ -99,11 +99,18 @@ func run() error {
 		Monitor:    true,
 		Context:    ctx,
 	})
-	final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
+	// Mouse capture lets the wheel scroll the conversation; text is then
+	// selected with Shift+drag (Windows Terminal and most others).
+	final, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	// Background bash jobs end with ocak (bubbletea returns here after a
 	// panic too). Only a killed ocak process can leave them behind.
 	if fm, ok := final.(tui.Model); ok {
 		fm.Close()
+		// The alternate screen is gone; print the conversation so it stays
+		// in the terminal's scrollback.
+		if t := fm.Transcript(); t != "" && err == nil {
+			fmt.Println(t)
+		}
 	} else {
 		m.Close()
 	}

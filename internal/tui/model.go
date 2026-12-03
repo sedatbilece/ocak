@@ -58,12 +58,19 @@ const (
 	entryTool      // a tool call and, once finished, its result summary
 	entryToolError // a tool call that failed or was refused
 	entryWarning   // something degrades the session (CPU spill, truncated prompt)
+	entryThinking  // the model's reasoning; one line unless expanded (Ctrl+O)
 )
 
 type entry struct {
 	kind entryKind
 	text string
 	diff string // a file tool's change, shown under its line (PLAN.md 7.2)
+
+	// Tool entries (docs/ARAYUZ-EKSIKLER.md #5-#9).
+	tool   string    // tool name
+	output string    // the full result, shown when expanded (Ctrl+O)
+	live   string    // output printed so far while the tool runs
+	start  time.Time // when the tool started
 }
 
 // Layout constants.
@@ -92,7 +99,9 @@ type Model struct {
 	bypassWarned bool
 	// quitArmed: Ctrl+C was pressed on an empty input; another one quits.
 	quitArmed bool
-	history   []provider.Message
+	// expanded (Ctrl+O): tool outputs, diffs and thinking are shown in full.
+	expanded bool
+	history  []provider.Message
 
 	streaming bool
 	streamID  int
@@ -294,6 +303,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, c
 
+	case tea.MouseMsg:
+		// The wheel scrolls the conversation (#1); other mouse events are
+		// ignored. Text is selected with Shift+drag while the mouse is captured.
+		if m.settings == nil && msg.Action == tea.MouseActionPress {
+			switch msg.Button {
+			case tea.MouseButtonWheelUp:
+				m.vp.ScrollUp(3)
+			case tea.MouseButtonWheelDown:
+				m.vp.ScrollDown(3)
+			}
+		}
+		return m, nil
+
 	case tea.KeyMsg:
 		if msg.Type == tea.KeyCtrlC {
 			if c, done := m.handleCtrlC(); done {
@@ -347,6 +369,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "pgdown":
 			m.vp.SetYOffset(m.vp.YOffset + m.vp.Height - 1)
+			return m, nil
+		case "ctrl+home":
+			m.vp.GotoTop()
+			return m, nil
+		case "ctrl+end":
+			m.vp.GotoBottom()
+			return m, nil
+		case "ctrl+o":
+			m.expanded = !m.expanded
+			m.refresh(false)
 			return m, nil
 		}
 	}
@@ -555,8 +587,10 @@ func (m Model) renderEntries() string {
 	var b strings.Builder
 	first := true
 	for _, e := range m.entries {
-		if e.kind == entryAssistant {
-			e.text = agent.StripToolMarkup(e.text) // text-mode tool calls are shown as tool lines
+		if e.kind == entryAssistant || e.kind == entryThinking {
+			if e.kind == entryAssistant {
+				e.text = agent.StripToolMarkup(e.text) // text-mode tool calls are shown as tool lines
+			}
 			if strings.TrimSpace(e.text) == "" {
 				continue // placeholder, or a reply that only called tools
 			}
@@ -570,13 +604,10 @@ func (m Model) renderEntries() string {
 			b.WriteString(styleUserPrefix.Render("› ") + styleUser.Width(w-2).Render(e.text))
 		case entryAssistant:
 			b.WriteString(styleAssistant.Width(w).Render(strings.TrimSpace(e.text)))
-		case entryTool:
-			b.WriteString(styleTool.Width(w).Render(e.text))
-			if e.diff != "" {
-				b.WriteString("\n" + renderDiff(e.diff, w, chatDiffLines))
-			}
-		case entryToolError:
-			b.WriteString(styleToolError.Width(w).Render(e.text))
+		case entryTool, entryToolError:
+			b.WriteString(m.renderTool(e, w))
+		case entryThinking:
+			b.WriteString(m.renderThinking(e, w))
 		case entryNote:
 			b.WriteString(styleNote.Width(w).Render(e.text))
 		case entryError:
@@ -590,6 +621,9 @@ func (m Model) renderEntries() string {
 		label := " thinking…"
 		if n := len(m.entries); n > 0 && m.entries[n-1].kind == entryTool && m.toolRunning {
 			label = " running…"
+			if st := m.entries[n-1].start; !st.IsZero() {
+				label += " " + time.Since(st).Round(time.Second).String()
+			}
 		}
 		if !first {
 			b.WriteString("\n")
@@ -610,7 +644,7 @@ func (m Model) headerView() string {
 }
 
 func (m Model) hintView() string {
-	h := "enter send · alt+enter newline · tab mode (" + string(m.cfg.General.Mode) + ") · shift+tab side · / commands"
+	h := "enter send · alt+enter newline · tab mode (" + string(m.cfg.General.Mode) + ") · shift+tab side · / commands · ctrl+o " + m.expandWord()
 	if s := m.settings; s != nil {
 		h = "tab next tab · ↑/↓ field · ←/→ change · enter edit · ctrl+s save · esc close"
 		if s.editing {
@@ -620,7 +654,14 @@ func (m Model) hintView() string {
 		len(m.slashMenu()) > 0 {
 		h = "↑/↓ select · tab complete · enter run · esc close"
 	} else if m.streaming {
-		h = "esc or ctrl+c stop"
+		h = "esc or ctrl+c stop · ctrl+o " + m.expandWord()
+	}
+	if below := m.linesBelow(); below > 0 && m.settings == nil {
+		// Scrolled up (#3): say how far, and how to get back.
+		h = fmt.Sprintf("↑ scrolled · %d lines below · ctrl+end bottom · wheel/pgup/pgdn scroll", below)
+		if m.streaming {
+			h = "esc stop · " + h
+		}
 	}
 	if m.quitArmed {
 		h = "press ctrl+c again to quit (or /exit)"

@@ -261,7 +261,9 @@ Keys
   Tab               cycle mode build → plan → bypass
   Shift+Tab         switch side local ↔ cloud
   Esc               stop the current reply or tool
-  PgUp/PgDn         scroll the conversation
+  Wheel, PgUp/PgDn  scroll the conversation; Ctrl+Home/Ctrl+End top/bottom
+  Shift+drag        select text (the mouse wheel is captured for scrolling)
+  Ctrl+O            expand/collapse tool output, diffs and thinking
   Ctrl+C            close a dialog, stop the reply or clear the input;
                     twice on an empty input quits (or /exit)
 

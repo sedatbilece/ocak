@@ -8,6 +8,9 @@ import (
 const (
 	diffContext  = 2
 	diffMaxLines = 40
+	// resultDiffMaxLines limits Result.Diff, which the UI shows in full on
+	// request (Ctrl+O); the permission preview keeps diffMaxLines.
+	resultDiffMaxLines = 400
 )
 
 // changedRegion trims the common leading and trailing lines of a and b and
@@ -33,7 +36,10 @@ func lineDelta(before, after string) (added, removed int) {
 // diffPreview renders a compact diff of the changed region with a little
 // context, for the permission dialog. It is not a full LCS diff: one edit
 // changes one region, which is what edit and most writes do.
-func diffPreview(before, after string) string {
+func diffPreview(before, after string) string { return diffLimited(before, after, diffMaxLines) }
+
+// diffLimited is diffPreview with its own line limit.
+func diffLimited(before, after string, maxLines int) string {
 	a, b := splitLines(before), splitLines(after)
 	start, oldMid, newMid := changedRegion(a, b)
 	if len(oldMid) == 0 && len(newMid) == 0 {
@@ -58,9 +64,9 @@ func diffPreview(before, after string) string {
 		lines = append(lines, "  "+a[i])
 	}
 	header := fmt.Sprintf("@@ line %d @@", start+1)
-	if len(lines) > diffMaxLines {
-		more := len(lines) - diffMaxLines
-		lines = append(lines[:diffMaxLines], fmt.Sprintf("… %d more lines", more))
+	if len(lines) > maxLines {
+		more := len(lines) - maxLines
+		lines = append(lines[:maxLines], fmt.Sprintf("… %d more lines", more))
 	}
 	return header + "\n" + strings.Join(lines, "\n")
 }
