@@ -88,6 +88,9 @@ func (m Model) renderTool(e entry, w int) string {
 	if e.kind == entryToolError {
 		style = styleToolError
 	}
+	if e.superseded && !m.expanded {
+		return style.Width(w).Render(firstLineOf(e.text))
+	}
 	var b strings.Builder
 	b.WriteString(style.Width(w).Render(e.text))
 

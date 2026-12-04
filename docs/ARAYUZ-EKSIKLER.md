@@ -27,7 +27,7 @@ opencode, Codex CLI ve aider alındı. "Gözlem" sütunu GUI'de görüleni, "Kod
 
 | # | Eksik | Gözlem / neden | Diğerlerinde |
 |---|---|---|---|
-| 11 | **↑ ile önceki mesajı geri çağırma yok** | Girdi geçmişi tutulmuyor. | Hepsinde var; Claude Code'da `Ctrl+R` arama. |
+| 11 | **↑ ile önceki mesajı geri çağırma yok** — ✅ **yapıldı 04.12.2026**: ↑/↓ oturum içi geçmiş, taslak korunur | Girdi geçmişi tutulmuyor. | Hepsinde var; Claude Code'da `Ctrl+R` arama. |
 | 12 | **Cevap sürerken mesaj sıraya alınamıyor** | "a reply is still streaming; press Esc to stop it first" (`turn.go:99`). | Claude Code / Codex: yazılan mesaj sıraya girer ya da araya alınır. |
 | 13 | **`@dosya` ile dosya ekleme / tamamlama yok** | | Claude Code, opencode, aider (`/add`). |
 | 14 | **`!komut` ile doğrudan kabuk yok** | | Claude Code `!`, opencode `!`, aider `/run`. |
@@ -50,11 +50,12 @@ opencode, Codex CLI ve aider alındı. "Gözlem" sütunu GUI'de görüleni, "Kod
 
 - `stopped: the model repeated the same call 3 times` notu, ait olduğu `read calc.py` satırından **önce** çıkıyor
   (sıralama ters).
-- `todo` iki kez gösteriliyor (her güncellemede tam liste); uzun turlarda ekranın çoğunu kaplıyor.
+- ✅ (04.12.2026, yalnız en yeni liste tam gösterilir) `todo` iki kez gösteriliyor (her güncellemede tam liste); uzun turlarda ekranın çoğunu kaplıyor.
   Claude Code tek, yerinde güncellenen bir liste gösterir.
 
 ## Durum
 
 03.12.2026: 1, 2, 3, 5, 6, 7, 8, 9, 10 yapıldı (ayrıntı ve gerekçe: KARARLAR.md aynı tarih). Sırada 4 ve 11–23.
+04.12.2026: 11 ve iki küçük hata yapıldı. Sırada 4, 12–23.
 Yapılanlar Windows Terminal'de gerçek `qwen35-coder` ile denendi: tekerlek, ipucu satırı, canlı `bash` çıktısı,
 Ctrl+O açık görünüm ve çıkışta terminalde kalan konuşma.

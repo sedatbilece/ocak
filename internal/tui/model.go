@@ -71,6 +71,9 @@ type entry struct {
 	output string    // the full result, shown when expanded (Ctrl+O)
 	live   string    // output printed so far while the tool runs
 	start  time.Time // when the tool started
+	// superseded: a todo list that a later todo call replaced; collapsed it
+	// shows only its line, so the chat holds one full list (the newest).
+	superseded bool
 }
 
 // Layout constants.
@@ -159,6 +162,9 @@ type Model struct {
 	slashSel       int
 	slashInput     string
 	slashDismissed string
+
+	// inputs: sent messages and commands, recalled with ↑/↓ (#11).
+	inputs inputHistory
 }
 
 // New builds the root model.
@@ -356,6 +362,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "enter":
 			return m.submit()
+		case "up", "down":
+			if m.recallInput(msg.String() == "up") {
+				return m, nil
+			}
 		case "tab":
 			m.toggleMode()
 			return m, nil

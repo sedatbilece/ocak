@@ -258,6 +258,7 @@ const helpKeysAndTools = `
 Keys
   Enter             send
   Alt+Enter, Ctrl+J new line
+  Up/Down           earlier/later messages and commands (on the first/last line)
   Tab               cycle mode build → plan → bypass
   Shift+Tab         switch side local ↔ cloud
   Esc               stop the current reply or tool

@@ -195,6 +195,16 @@ func TestRepeatedCallStops(t *testing.T) {
 	if s.prov.Calls() != 3 || count(evs, EventNote) != 1 {
 		t.Fatalf("requests=%d notes=%d", s.prov.Calls(), count(evs, EventNote))
 	}
+	// The stopped call's line comes before the note explaining the stop.
+	last := -1
+	for i, e := range evs {
+		if e.Kind == EventToolResult {
+			last = i
+		}
+	}
+	if last < 0 || last+1 >= len(evs) || evs[last+1].Kind != EventNote {
+		t.Fatalf("the note does not follow the last tool result")
+	}
 }
 
 func TestStepLimit(t *testing.T) {

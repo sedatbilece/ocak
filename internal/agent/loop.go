@@ -321,8 +321,10 @@ func (a *Agent) runCall(t *turn, call provider.ToolCall) (res tools.Result, end 
 		t.repeats[key]++
 	}
 	if t.repeats[key] >= maxRepeats {
+		// The call's line first, then the note that explains the stop.
+		res := a.fail(t, call, desc, "the same call was repeated 3 times; stopping.")
 		t.send(Event{Kind: EventNote, Text: fmt.Sprintf("stopped: the model repeated the same call %d times (%s)", maxRepeats, desc)})
-		return a.fail(t, call, desc, "the same call was repeated 3 times; stopping."), true
+		return res, true
 	}
 
 	decision, reason := a.Perm.Check(tl, a.Env, call.Arguments)

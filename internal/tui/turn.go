@@ -92,6 +92,9 @@ func (m *Model) submit() (Model, tea.Cmd) {
 	if text == "" {
 		return *m, nil
 	}
+	if !strings.HasPrefix(text, "/key ") { // an argument there may be a key
+		m.inputs.add(text)
+	}
 	if cmd, ok := parseCommand(text); ok {
 		m.ta.Reset()
 		return m.runCommand(cmd)
@@ -227,6 +230,14 @@ func (m *Model) showToolResult(ev agent.Event) {
 		diff = r.Diff
 	}
 	done := entry{kind: kind, text: "⏺ " + ev.Describe + "\n  " + mark + summary, diff: diff, tool: tool, output: r.Output}
+	if tool == "todo" && !r.IsError {
+		// Only the newest list is shown in full; earlier ones keep their line.
+		for i := range m.entries {
+			if m.entries[i].tool == "todo" && m.entries[i].kind == entryTool {
+				m.entries[i].superseded = true
+			}
+		}
+	}
 	n := len(m.entries)
 	if m.toolRunning && n > 0 && m.entries[n-1].kind == entryTool && m.entries[n-1].text == "⏺ "+ev.Describe {
 		done.start = m.entries[n-1].start
