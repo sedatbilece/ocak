@@ -323,6 +323,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if isControlRunes(msg) {
+			// On Windows a bare Ctrl press (and its auto-repeat) arrives as the
+			// rune \x00; typed into a filter or the input it hides everything.
+			return m, nil
+		}
 		if msg.Type == tea.KeyCtrlC {
 			if c, done := m.handleCtrlC(); done {
 				return m, c
@@ -757,4 +762,18 @@ func (m Model) Close() {
 	if m.env != nil {
 		m.env.StopJobs()
 	}
+}
+
+// isControlRunes reports a rune key made only of control characters, which
+// is never text the user meant to type.
+func isControlRunes(k tea.KeyMsg) bool {
+	if k.Type != tea.KeyRunes || len(k.Runes) == 0 {
+		return false
+	}
+	for _, r := range k.Runes {
+		if r >= 0x20 && r != 0x7f {
+			return false
+		}
+	}
+	return true
 }

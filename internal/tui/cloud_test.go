@@ -339,3 +339,32 @@ func TestFavoriteModelsAreStarredFirstAndSaved(t *testing.T) {
 		t.Error("favorites from the config are not first")
 	}
 }
+
+// On Windows a held Ctrl key arrives as the rune \x00 before Ctrl+F; it must
+// not become a filter that hides every model (then Ctrl+F stars nothing).
+func TestCtrlPressDoesNotFilterPicker(t *testing.T) {
+	cloud := &fakeCloud{key: "k"}
+	m := newCloudModel(t, cloud, nil)
+	m = send(t, m, "/model")
+	nul := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{0}}
+	m = press(m, nul)
+	m = press(m, nul)
+	if m.picker.filter != "" {
+		t.Fatalf("filter = %q", m.picker.filter)
+	}
+	sel, ok := m.picker.selected()
+	if !ok {
+		t.Fatal("no model under the cursor")
+	}
+	m = press(m, tea.KeyMsg{Type: tea.KeyCtrlF})
+	saved, _, _ := config.Load(m.opts.ConfigPath)
+	if strings.Join(saved.Cloud.FavoriteModels, ",") != sel.ID {
+		t.Errorf("saved favorites = %v, want %s", saved.Cloud.FavoriteModels, sel.ID)
+	}
+	// The same rune must not reach the chat input either.
+	m = press(m, tea.KeyMsg{Type: tea.KeyEsc})
+	m = press(m, nul)
+	if v := m.ta.Value(); v != "" {
+		t.Errorf("input = %q", v)
+	}
+}
