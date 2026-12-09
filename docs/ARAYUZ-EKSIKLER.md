@@ -46,6 +46,20 @@ opencode, Codex CLI ve aider alındı. "Gözlem" sütunu GUI'de görüleni, "Kod
 | 22 | Tur sonu bilgisi yok: süre, token, (bulutta) maliyet satırı | Claude Code / Codex |
 | 23 | Uzun tur bitince bildirim (terminal zili / toast) yok | Claude Code, Codex |
 
+## Kod taramasında bulunanlar (09.12.2026, doğrulanacak)
+
+Arayüz dışı; kod okunarak bulundu, gerçek kullanımda henüz denenmedi. Her biri ele alınmadan önce doğrulanacak,
+aralarından seçilerek düzeltilecek. Acil değil.
+
+| # | Eksik | Kod / neden | Öneri |
+|---|---|---|---|
+| 24 | **`bash` için "always" tüm komutları açıyor** (güvenlik) | `GrantKey` bash için yalnız `"bash"` döndürüyor (`permission.go:127`). Bir kez `go test`'e "always" demek, oturumun geri kalanında `Remove-Item -Recurse` gibi komutları da onaysız çalıştırıyor. | Komut önekine göre izin (Claude Code: `go test:*`). |
+| 25 | **Çalışma dizini sınırı symlink/junction ile aşılabilir** (güvenlik) | `Inside()` yolu yalnız metin olarak karşılaştırıyor, `EvalSymlinks` yok (`tools.go:119`). Proje içinde dışarıyı gösteren bir junction varsa oradan dışarı yazılabilir. | Karşılaştırmadan önce yolu çözmek (var olmayan dosyada en yakın var olan üst klasörü). |
+| 26 | **Ağ isteklerinde zaman aşımı yok** | İki sağlayıcı da `&http.Client{}`; akışın durduğunu fark eden kontrol yok. Ollama takılırsa (CPU'ya taşma, yüklenirken asılı kalma) tur Esc'e kadar bekler. OpenRouter'da 3 deneme var, Ollama'da yok. | Akışta boşta kalma süresi (ör. N sn hiç veri yoksa uyarı/iptal); Ollama'ya da deneme. |
+| 27 | **Arka plan işleri arayüzde görünmüyor** | `RunningJobs()` var ama TUI çağırmıyor. Kullanıcı modelin başlattığı dev sunucusunu göremiyor, durduramıyor; işler yalnız çıkışta öldürülüyor. | Durum çubuğunda `⚙ 1 job`, `/jobs` komutu (listele, durdur). |
+| 28 | **Log dosyası yok** | Kodda hiç log yazılmıyor; kullanıcının gördüğü hata sonradan incelenemiyor. Açık konu "Ollama qwen3.5 parser hatasının sıklığı" gerçek kullanımdan ölçülemiyor. | `%LOCALAPPDATA%\ocak\logs` altında ham istek/yanıt kaydı (key yazılmadan). |
+| 29 | **Ollama kapalı / model kurulu değilse durum belirsiz** | Açılışta sağlık kontrolü yok gibi: `Version()` yalnız `/settings`'te. Model yoksa yalnız "run `ollama pull`" deniyor; arayüzden indirme yok (`/api/pull`). | `/doctor` ile birlikte: açılışta kontrol, seçiciden indirme. |
+
 ## Turda görülen küçük hatalar
 
 - `stopped: the model repeated the same call 3 times` notu, ait olduğu `read calc.py` satırından **önce** çıkıyor
@@ -57,5 +71,7 @@ opencode, Codex CLI ve aider alındı. "Gözlem" sütunu GUI'de görüleni, "Kod
 
 03.12.2026: 1, 2, 3, 5, 6, 7, 8, 9, 10 yapıldı (ayrıntı ve gerekçe: KARARLAR.md aynı tarih). Sırada 4 ve 11–23.
 04.12.2026: 11 ve iki küçük hata yapıldı. Sırada 4, 12–23.
+09.12.2026: Kod taramasından 24–29 eklendi (doğrulanacak). Model seçicide Ctrl+F'nin filtreyi bozması düzeltildi
+(Windows'ta tek başına Ctrl `\x00` gönderiyordu; kontrol karakterleri artık atılıyor).
 Yapılanlar Windows Terminal'de gerçek `qwen35-coder` ile denendi: tekerlek, ipucu satırı, canlı `bash` çıktısı,
 Ctrl+O açık görünüm ve çıkışta terminalde kalan konuşma.
