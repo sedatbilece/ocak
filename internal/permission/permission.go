@@ -72,18 +72,35 @@ func (c *Checker) Check(t tools.Tool, env *tools.Env, args map[string]any) (Deci
 			readsOnlyInside(raw, func(p string) (bool, bool) { return env.Inside(env.Resolve(p)), true }) {
 			return Allow, "" // only reads inside the working directory
 		}
-		return c.policy(name, c.cfg.Bash, "")
+		switch c.cfg.Bash {
+		case config.PermAllow:
+			return Allow, ""
+		case config.PermDeny:
+			return Deny, "bash is disabled in the config (permissions)"
+		}
+		// "Always" covers the same program (bash_grant.go) while the command
+		// stays in the working directory; a command naming paths outside is
+		// granted only as that exact line.
+		inside := pathsInside(raw, env)
+		if c.granted(bashKey(raw, inside)) {
+			return Allow, ""
+		}
+		if !inside {
+			return Ask, "the command names paths outside the working directory"
+		}
+		return Ask, ""
 	}
 
-	outside := false
-	if p := env.PathArg(args); p != "" && !env.Inside(p) {
-		outside = true
+	escape := ""
+	if p := env.PathArg(args); p != "" {
+		escape = env.Escape(p)
 	}
+	outside := escape != ""
 
 	if t.ReadOnly() {
 		if outside {
 			// Reading outside the project is not blocked, but the user sees it.
-			return c.policy(name+":outside", config.PermAsk, "reads outside the working directory")
+			return c.policy(name+":outside", config.PermAsk, "reads "+escape)
 		}
 		return Allow, ""
 	}
@@ -91,9 +108,9 @@ func (c *Checker) Check(t tools.Tool, env *tools.Env, args map[string]any) (Deci
 	if outside {
 		switch c.cfg.OutsideWorkdir {
 		case config.PermDeny:
-			return Deny, "writing outside the working directory is not allowed (permissions.outside_workdir)"
+			return Deny, "writing " + escape + " is not allowed (permissions.outside_workdir)"
 		case config.PermAsk:
-			return c.policy(name+":outside", config.PermAsk, "writes outside the working directory")
+			return c.policy(name+":outside", config.PermAsk, "writes "+escape)
 		}
 	}
 
@@ -123,16 +140,31 @@ func (c *Checker) policy(grantKey string, p config.Permission, reason string) (D
 
 // GrantKey is the key AllowAlways should use for a call that was asked about,
 // so "always" for an outside-workdir write does not also allow normal writes
-// and vice versa.
+// and vice versa, and "always" for one bash program does not allow others.
 func (c *Checker) GrantKey(t tools.Tool, env *tools.Env, args map[string]any) string {
 	name := t.Name()
+	if name == "bash" {
+		raw := fmt.Sprint(args["command"])
+		return bashKey(raw, pathsInside(raw, env))
+	}
 	if name == "multiedit" {
 		name = "edit"
 	}
-	if name != "bash" {
-		if p := env.PathArg(args); p != "" && !env.Inside(p) {
-			return name + ":outside"
-		}
+	if p := env.PathArg(args); p != "" && !env.Inside(p) {
+		return name + ":outside"
 	}
 	return name
+}
+
+// GrantLabel says what "always" with this key allows, for the dialog.
+func GrantLabel(key string) string {
+	switch {
+	case strings.HasPrefix(key, "bash:"):
+		return "`" + strings.TrimPrefix(key, "bash:") + "` commands"
+	case strings.HasPrefix(key, "bash="):
+		return "this exact command"
+	case strings.HasSuffix(key, ":outside"):
+		return strings.TrimSuffix(key, ":outside") + " outside the working directory"
+	}
+	return key
 }

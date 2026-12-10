@@ -53,8 +53,8 @@ aralarından seçilerek düzeltilecek. Acil değil.
 
 | # | Eksik | Kod / neden | Öneri |
 |---|---|---|---|
-| 24 | **`bash` için "always" tüm komutları açıyor** (güvenlik) | `GrantKey` bash için yalnız `"bash"` döndürüyor (`permission.go:127`). Bir kez `go test`'e "always" demek, oturumun geri kalanında `Remove-Item -Recurse` gibi komutları da onaysız çalıştırıyor. | Komut önekine göre izin (Claude Code: `go test:*`). |
-| 25 | **Çalışma dizini sınırı symlink/junction ile aşılabilir** (güvenlik) | `Inside()` yolu yalnız metin olarak karşılaştırıyor, `EvalSymlinks` yok (`tools.go:119`). Proje içinde dışarıyı gösteren bir junction varsa oradan dışarı yazılabilir. | Karşılaştırmadan önce yolu çözmek (var olmayan dosyada en yakın var olan üst klasörü). |
+| 24 | **`bash` için "always" tüm komutları açıyor** (güvenlik) — ✅ **doğrulandı ve düzeltildi 10.12.2026**: izin programa bağlı (bkz. GUVENLIK-DOGRULAMA.md) | `GrantKey` bash için yalnız `"bash"` döndürüyor (`permission.go:127`). Bir kez `go test`'e "always" demek, oturumun geri kalanında `Remove-Item -Recurse` gibi komutları da onaysız çalıştırıyor. | Komut önekine göre izin (Claude Code: `go test:*`). |
+| 25 | **Çalışma dizini sınırı symlink/junction ile aşılabilir** (güvenlik) — ✅ **doğrulandı ve düzeltildi 10.12.2026**: gerçek yol karşılaştırılıyor, hard link de kapsandı | `Inside()` yolu yalnız metin olarak karşılaştırıyor, `EvalSymlinks` yok (`tools.go:119`). Proje içinde dışarıyı gösteren bir junction varsa oradan dışarı yazılabilir. | Karşılaştırmadan önce yolu çözmek (var olmayan dosyada en yakın var olan üst klasörü). |
 | 26 | **Ağ isteklerinde zaman aşımı yok** | İki sağlayıcı da `&http.Client{}`; akışın durduğunu fark eden kontrol yok. Ollama takılırsa (CPU'ya taşma, yüklenirken asılı kalma) tur Esc'e kadar bekler. OpenRouter'da 3 deneme var, Ollama'da yok. | Akışta boşta kalma süresi (ör. N sn hiç veri yoksa uyarı/iptal); Ollama'ya da deneme. |
 | 27 | **Arka plan işleri arayüzde görünmüyor** | `RunningJobs()` var ama TUI çağırmıyor. Kullanıcı modelin başlattığı dev sunucusunu göremiyor, durduramıyor; işler yalnız çıkışta öldürülüyor. | Durum çubuğunda `⚙ 1 job`, `/jobs` komutu (listele, durdur). |
 | 28 | **Log dosyası yok** | Kodda hiç log yazılmıyor; kullanıcının gördüğü hata sonradan incelenemiyor. Açık konu "Ollama qwen3.5 parser hatasının sıklığı" gerçek kullanımdan ölçülemiyor. | `%LOCALAPPDATA%\ocak\logs` altında ham istek/yanıt kaydı (key yazılmadan). |
@@ -62,7 +62,7 @@ aralarından seçilerek düzeltilecek. Acil değil.
 
 ## Turda görülen küçük hatalar
 
-- `stopped: the model repeated the same call 3 times` notu, ait olduğu `read calc.py` satırından **önce** çıkıyor
+- ✅ (04.12.2026) `stopped: the model repeated the same call 3 times` notu, ait olduğu `read calc.py` satırından **önce** çıkıyor
   (sıralama ters).
 - ✅ (04.12.2026, yalnız en yeni liste tam gösterilir) `todo` iki kez gösteriliyor (her güncellemede tam liste); uzun turlarda ekranın çoğunu kaplıyor.
   Claude Code tek, yerinde güncellenen bir liste gösterir.
@@ -75,3 +75,4 @@ aralarından seçilerek düzeltilecek. Acil değil.
 (Windows'ta tek başına Ctrl `\x00` gönderiyordu; kontrol karakterleri artık atılıyor).
 Yapılanlar Windows Terminal'de gerçek `qwen35-coder` ile denendi: tekerlek, ipucu satırı, canlı `bash` çıktısı,
 Ctrl+O açık görünüm ve çıkışta terminalde kalan konuşma.
+10.12.2026: 24 ve 25 PoC ile doğrulandı ve düzeltildi (docs/GUVENLIK-DOGRULAMA.md). Sırada 26–29.

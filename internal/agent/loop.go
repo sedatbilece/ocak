@@ -101,6 +101,7 @@ type PermissionRequest struct {
 	Describe string
 	Reason   string // e.g. "writes outside the working directory"
 	Preview  string // diff for edit/write, the command for bash
+	Always   string // what "always" allows, e.g. "`go test` commands"
 	Reply    chan Answer
 }
 
@@ -342,7 +343,9 @@ func (a *Agent) runCall(t *turn, call provider.ToolCall) (res tools.Result, end 
 		if call.Name == "bash" {
 			preview = fmt.Sprint(call.Arguments["command"])
 		}
-		req := &PermissionRequest{Tool: call.Name, Describe: desc, Reason: reason, Preview: preview, Reply: make(chan Answer, 1)}
+		grant := a.Perm.GrantKey(tl, a.Env, call.Arguments)
+		req := &PermissionRequest{Tool: call.Name, Describe: desc, Reason: reason, Preview: preview,
+			Always: permission.GrantLabel(grant), Reply: make(chan Answer, 1)}
 		if !t.send(Event{Kind: EventPermission, Permission: req}) {
 			return tools.Result{}, true
 		}
@@ -358,7 +361,7 @@ func (a *Agent) runCall(t *turn, call provider.ToolCall) (res tools.Result, end 
 		case AnswerStop:
 			return a.fail(t, call, desc, "the user denied this call and stopped the turn."), true
 		case AnswerAlways:
-			a.Perm.AllowAlways(a.Perm.GrantKey(tl, a.Env, call.Arguments))
+			a.Perm.AllowAlways(grant)
 		}
 	}
 

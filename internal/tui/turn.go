@@ -349,7 +349,11 @@ func (m *Model) handleAskKey(k tea.KeyMsg) (Model, tea.Cmd) {
 	m.ta.Focus()
 	req.Reply <- ans // buffered: never blocks
 	if ans == agent.AnswerAlways {
-		m.addEntry(entryNote, req.Tool+" allowed for the rest of this session")
+		what := req.Always
+		if what == "" {
+			what = req.Tool
+		}
+		m.addEntry(entryNote, what+" allowed for the rest of this session")
 	}
 	m.refresh(true)
 	return *m, waitEvent(m.streamID, m.stream)
@@ -373,7 +377,11 @@ func (m Model) askView(width int) string {
 		}
 		body += "\n" + colorDiff(lines)
 	}
-	keys := styleHint.Render("[y] yes   [n] no   [a] always (this session)   [esc] no, and stop")
+	always := "[a] always (this session)"
+	if r.Always != "" && r.Always != r.Tool {
+		always = "[a] always: " + r.Always + " (this session)"
+	}
+	keys := styleHint.Render("[y] yes   [n] no   " + always + "   [esc] no, and stop")
 	box := styleInputBox.BorderForeground(colWarn).Width(width - 2)
 	return box.Render(title + "\n" + body + "\n" + keys)
 }

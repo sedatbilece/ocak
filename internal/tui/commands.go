@@ -274,6 +274,8 @@ Tools
   bypass mode: like build, but nothing asks for approval (deny rules still apply)
   edit, write and bash ask first (read-only commands such as ls, git status do not):
   [y] yes  [n] no  [a] always (this session)  [esc] no, and stop.
+  "Always" for bash covers the same program only (go test, npm run build …), never
+  deletes or links, and asks again when a command names paths outside the project.
   Policies are in [permissions] in the config.
 
 Cloud (OpenRouter)

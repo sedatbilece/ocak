@@ -69,6 +69,8 @@ type Env struct {
 	read  map[string]string // lower-cased path -> path of files read this session (write requires it for existing files)
 	todos []TodoItem        // the model's step list (todo tool)
 	jobs  *jobTable         // background bash jobs (jobs.go)
+
+	realWD, realWDFor string // Workdir with links resolved, and the Workdir it was computed for
 }
 
 // NewEnv returns an environment rooted at workdir.
@@ -115,18 +117,44 @@ func (e *Env) Resolve(p string) string {
 	return filepath.Clean(p)
 }
 
-// Inside reports whether abs is inside the working directory.
+// Inside reports whether abs is inside the working directory: as written,
+// after resolving links, and not a hard link (see Escape).
 func (e *Env) Inside(abs string) bool {
-	rel, err := filepath.Rel(e.Workdir, abs)
-	if err != nil {
-		return false
-	}
-	return rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel))
+	return e.Escape(abs) == ""
 }
 
-// Rel returns abs relative to the working directory when inside it, for display.
+// Escape is "" when abs is inside the working directory, otherwise how it
+// leaves it, for permission messages. A path spelled inside the project can
+// still lead out through a junction or symlink, and a hard link is the same
+// file as one that may be elsewhere.
+func (e *Env) Escape(abs string) string {
+	if !within(e.Workdir, abs) {
+		return "outside the working directory"
+	}
+	if real := RealPath(abs); !within(e.realWorkdir(), real) {
+		return "outside the working directory (through a link to " + real + ")"
+	}
+	if hardLinked(abs) {
+		return "a hard link (the same file may also be outside the working directory)"
+	}
+	return ""
+}
+
+// realWorkdir is the working directory with its own links resolved,
+// computed once per Workdir value.
+func (e *Env) realWorkdir() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.realWD == "" || e.realWDFor != e.Workdir {
+		e.realWD, e.realWDFor = RealPath(e.Workdir), e.Workdir
+	}
+	return e.realWD
+}
+
+// Rel returns abs relative to the working directory when it is spelled
+// inside it, for display.
 func (e *Env) Rel(abs string) string {
-	if e.Inside(abs) {
+	if within(e.Workdir, abs) {
 		if rel, err := filepath.Rel(e.Workdir, abs); err == nil {
 			return filepath.ToSlash(rel)
 		}
