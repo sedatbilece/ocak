@@ -50,7 +50,7 @@ func TestSlashSuggestions(t *testing.T) {
 func TestSlashMenuOpensAndRuns(t *testing.T) {
 	m := typeText(newTestModel(), "/")
 	view := m.View()
-	if !strings.Contains(view, "→ settings") || !strings.Contains(view, "(1/") {
+	if !strings.Contains(view, "→ preferences") || !strings.Contains(view, "(1/") {
 		t.Fatalf("menu not shown:\n%s", view)
 	}
 	if h := lipgloss.Height(view); h > m.height {

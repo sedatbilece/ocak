@@ -21,13 +21,21 @@ func tomlKeys(t *testing.T, c Config) []string {
 		t.Fatal(err)
 	}
 	var out []string
+	var walk func(prefix string, v map[string]any)
+	walk = func(prefix string, v map[string]any) {
+		for k, x := range v {
+			if sub, ok := x.(map[string]any); ok {
+				walk(prefix+k+".", sub)
+				continue
+			}
+			out = append(out, prefix+k)
+		}
+	}
 	for sec, v := range m {
 		if sec == "models" {
 			continue
 		}
-		for k := range v.(map[string]any) {
-			out = append(out, sec+"."+k)
-		}
+		walk(sec+".", v.(map[string]any))
 	}
 	return out
 }

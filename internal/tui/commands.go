@@ -56,8 +56,13 @@ type argChoice struct {
 // commandSpecs is the command list in menu order.
 var commandSpecs = []commandSpec{
 	{
-		Name: "settings", Summary: "Open the settings screen (tabs, saved to config)",
-		Usage: [][2]string{{"/settings", "edit all settings in tabs; ctrl+s saves to the config file"}},
+		Name: "preferences", Aliases: []string{"prefs", "settings"},
+		Summary: "Preferences: theme, colors, sizes and every setting (saved to config)",
+		Usage: [][2]string{
+			{"/preferences", "open on the Appearance tab: theme, colors, background, sizes"},
+			{"/settings", "the same screen, opened on the General tab"},
+		},
+		Notes: []string{"Themes: " + strings.Join(config.Themes, ", ") + ". Colors preview as you change them; ctrl+s saves, esc discards."},
 	},
 	{
 		Name: "model", Aliases: []string{"models"}, Args: "[name]",

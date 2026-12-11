@@ -163,7 +163,7 @@ func TestSettingsScreenEditAndSave(t *testing.T) {
 	}
 
 	// Permissions tab: edit ask -> allow.
-	m = pressAll(m, keyOf(tea.KeyShiftTab), keyOf(tea.KeyShiftTab)) // Local -> General -> Permissions (wraps)
+	m = pressAll(m, keyOf(tea.KeyShiftTab), keyOf(tea.KeyShiftTab), keyOf(tea.KeyShiftTab)) // Local -> General -> Appearance -> Permissions (wraps)
 	if config.Tabs[m.settings.tab] != "Permissions" {
 		t.Fatalf("tab = %s", config.Tabs[m.settings.tab])
 	}

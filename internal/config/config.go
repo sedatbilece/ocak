@@ -52,7 +52,82 @@ type Config struct {
 	Local       Local                   `toml:"local"`
 	Cloud       Cloud                   `toml:"cloud"`
 	Permissions Permissions             `toml:"permissions"`
+	UI          UI                      `toml:"ui"`
 	Models      map[string]ModelProfile `toml:"models,omitempty"`
+}
+
+// Themes are the built-in color themes (the palettes live in internal/tui).
+var Themes = []string{"ocak", "ember", "ocean", "forest", "nord", "gruvbox", "mono", "contrast"}
+
+// Borders are the box styles of the input and dialogs.
+var Borders = []string{"rounded", "normal", "thick", "double"}
+
+// UI holds appearance settings (/preferences → Appearance).
+type UI struct {
+	// Theme is one of Themes.
+	Theme string `toml:"theme"`
+	// Background is "terminal" (leave the terminal's own), "theme" (the
+	// theme's background) or a color (#RRGGBB).
+	Background string `toml:"background"`
+	// Colors override single theme colors; empty keeps the theme's.
+	Colors UIColors `toml:"colors"`
+	Border string   `toml:"border"`
+	// InputLines is the height of the input box.
+	InputLines int `toml:"input_lines"`
+	// ToolLines is how many last lines of a finished command are shown
+	// collapsed; DiffLines how many diff lines of a file change.
+	ToolLines int `toml:"tool_lines"`
+	DiffLines int `toml:"diff_lines"`
+	// ScrollLines is how far one mouse wheel step scrolls.
+	ScrollLines int `toml:"scroll_lines"`
+	// Mouse captures the mouse for wheel scrolling; off leaves plain text
+	// selection to the terminal.
+	Mouse bool `toml:"mouse"`
+}
+
+// UIColors are per-color overrides of the theme (#RRGGBB, #RGB or 0-255).
+type UIColors struct {
+	Accent string `toml:"accent"`
+	Text   string `toml:"text"`
+	Muted  string `toml:"muted"`
+	Border string `toml:"border"`
+	OK     string `toml:"ok"`
+	Warn   string `toml:"warn"`
+	Danger string `toml:"danger"`
+	Local  string `toml:"local"`
+	Cloud  string `toml:"cloud"`
+	Bar    string `toml:"bar"`
+}
+
+// ValidColor reports whether s is a color the UI understands: empty, #RGB,
+// #RRGGBB or an ANSI number 0-255.
+func ValidColor(s string) bool {
+	if s == "" {
+		return true
+	}
+	if strings.HasPrefix(s, "#") {
+		h := s[1:]
+		if len(h) != 3 && len(h) != 6 {
+			return false
+		}
+		for _, r := range h {
+			if !strings.ContainsRune("0123456789abcdefABCDEF", r) {
+				return false
+			}
+		}
+		return true
+	}
+	n := 0
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+		n = n*10 + int(r-'0')
+		if n > 255 {
+			return false
+		}
+	}
+	return true
 }
 
 // General holds side-independent settings.
@@ -164,6 +239,16 @@ func Default() Config {
 			Edit:           PermAsk,
 			OutsideWorkdir: PermDeny,
 			BashReadOnly:   true,
+		},
+		UI: UI{
+			Theme:       "ocak",
+			Background:  "terminal",
+			Border:      "rounded",
+			InputLines:  3,
+			ToolLines:   4,
+			DiffLines:   20,
+			ScrollLines: 3,
+			Mouse:       true,
 		},
 		Models: map[string]ModelProfile{},
 	}
@@ -290,6 +375,38 @@ func (c Config) Validate() error {
 		}
 	}
 
+	if !contains(Themes, c.UI.Theme) {
+		add("ui.theme must be one of %s, got %q", strings.Join(Themes, ", "), c.UI.Theme)
+	}
+	if !contains(Borders, c.UI.Border) {
+		add("ui.border must be one of %s, got %q", strings.Join(Borders, ", "), c.UI.Border)
+	}
+	if b := c.UI.Background; b != "terminal" && b != "theme" && (!strings.HasPrefix(b, "#") || !ValidColor(b)) {
+		add("ui.background must be terminal, theme or a #RRGGBB color, got %q", b)
+	}
+	for name, v := range map[string]string{
+		"accent": c.UI.Colors.Accent, "text": c.UI.Colors.Text, "muted": c.UI.Colors.Muted,
+		"border": c.UI.Colors.Border, "ok": c.UI.Colors.OK, "warn": c.UI.Colors.Warn,
+		"danger": c.UI.Colors.Danger, "local": c.UI.Colors.Local, "cloud": c.UI.Colors.Cloud, "bar": c.UI.Colors.Bar,
+	} {
+		if !ValidColor(v) {
+			add("ui.colors.%s must be #RRGGBB, #RGB or 0-255, got %q", name, v)
+		}
+	}
+	for _, r := range []struct {
+		key       string
+		v, lo, hi int
+	}{
+		{"input_lines", c.UI.InputLines, 1, 12},
+		{"tool_lines", c.UI.ToolLines, 0, 50},
+		{"diff_lines", c.UI.DiffLines, 0, 400},
+		{"scroll_lines", c.UI.ScrollLines, 1, 30},
+	} {
+		if r.v < r.lo || r.v > r.hi {
+			add("ui.%s must be between %d and %d, got %d", r.key, r.lo, r.hi, r.v)
+		}
+	}
+
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, "; "))
 	}
@@ -354,4 +471,13 @@ func (c Config) ContextLimit() int {
 		return 0
 	}
 	return c.LocalRequestParams().NumCtx
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

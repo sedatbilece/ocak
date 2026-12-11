@@ -16,7 +16,7 @@ Tanıtım için [README.md](README.md), alınan her kararın gerekçesi ve ölç
 ## Derleme ve çalıştırma
 
 ```powershell
-go build -ldflags "-X main.version=0.0.7-stage6" -o bin\ocak.exe .\cmd\ocak
+go build -ldflags "-X main.version=0.0.8-stage7" -o bin\ocak.exe .\cmd\ocak
 .\bin\ocak.exe -init-config   # %APPDATA%\ocak\config.toml
 .\bin\ocak.exe -config .\dev.local.toml -side local
 go test ./...
@@ -37,7 +37,7 @@ go test ./...
 | `internal/secret/` | OpenRouter key'i: Windows DPAPI ile şifreli `openrouter.key` (config'in yanında); `/key` yazar |
 | `internal/telemetry/` | `nvidia-smi -lms` ile GPU izleme |
 | `internal/config/` | TOML şeması ve varsayılanlar; `fields.go` = `/settings`, `/set`, `/get`'in tek alan tablosu |
-| `internal/tui/` | bubbletea arayüzü: sohbet, durum çubuğu, `/model` seçici + profil paneli, `/settings`, `/tokens`, taraf geçişi; `render_tool.go` araç blokları, canlı çıktı, düşünme, Ctrl+O açık görünüm, çıkışta konuşma dökümü |
+| `internal/tui/` | bubbletea arayüzü: sohbet, durum çubuğu, `/model` seçici + profil paneli, `/settings`, `/tokens`, taraf geçişi; `render_tool.go` araç blokları, canlı çıktı, düşünme, Ctrl+O açık görünüm, çıkışta konuşma dökümü; `themes.go` hazır paletler, `styles.go` `applyUI` ile `[ui]`'dan stil üretimi ve arka plan boyama, `prefs.go` `/preferences` görünüm önizlemesi |
 | `prompts/` | `go:embed` ile gömülen system prompt'lar (`local_*.md`, `cloud_*.md`); `Render` yer tutucuları doldurur, sondaki `<env>` bloğu (OS, kabuk, tarih, dizin, git) oturum boyunca sabit |
 
 ## Değişmez sınırlar (testlerle korunuyor)

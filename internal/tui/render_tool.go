@@ -9,12 +9,10 @@ import (
 
 // Tool blocks, live output and thinking (docs/ARAYUZ-EKSIKLER.md #5–#10).
 // Collapsed, a tool shows its line and summary, a bash command its last few
-// output lines and a file tool up to chatDiffLines of its diff. Ctrl+O shows
+// output lines (ui.tool_lines) and a file tool up to ui.diff_lines of its diff. Ctrl+O shows
 // every tool's full output, diff and the model's thinking.
 
 const (
-	// bashTailLines is how much of a finished command's output is shown collapsed.
-	bashTailLines = 4
 	// liveTailLines is how much of a running command's output is shown.
 	liveTailLines = 5
 	// errorLines limits a failed call's message when collapsed.
@@ -98,7 +96,7 @@ func (m Model) renderTool(e entry, w int) string {
 	switch {
 	case running:
 		live := strings.TrimRight(strings.TrimLeft(cleanOutput(e.live), "\n"), " \t\n")
-		b.WriteString("\n" + outputBlock(tailLines(splitNonEmpty(live), liveTailLines, ""), w))
+		b.WriteString("\n" + outputBlock(tailLines(splitNonEmpty(live), max(liveTailLines, m.cfg.UI.ToolLines), ""), w))
 	case e.output != "":
 		lines := splitNonEmpty(toolBody(e))
 		// A failed call's message is already its summary (showToolResult),
@@ -109,11 +107,11 @@ func (m Model) renderTool(e entry, w int) string {
 			b.WriteString(optionalBlock(lines, w))
 		case m.expanded:
 		case e.tool == "bash":
-			b.WriteString(optionalBlock(tailLines(lines, bashTailLines, " (ctrl+o to expand)"), w))
+			b.WriteString(optionalBlock(tailLines(lines, m.cfg.UI.ToolLines, " (ctrl+o to expand)"), w))
 		}
 	}
 	if e.diff != "" {
-		max := chatDiffLines
+		max := m.cfg.UI.DiffLines
 		if m.expanded {
 			max = 1 << 30
 		}

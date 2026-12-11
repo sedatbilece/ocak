@@ -37,6 +37,8 @@ type Field struct {
 	// StartupOnly fields are defaults for the next start; changing them
 	// does not change the running session (side and mode switch with keys).
 	StartupOnly bool
+	// Color fields show a swatch of their value in /preferences.
+	Color bool
 
 	get func(Config) string
 	set func(*Config, string) error
@@ -49,7 +51,7 @@ func (f Field) Get(c Config) string { return f.get(c) }
 // so cross-field rules (num_predict < num_ctx) are checked too.
 func (f Field) Set(c *Config, value string) error {
 	value = strings.TrimSpace(value)
-	if f.Kind == KindEnum {
+	if f.Kind == KindEnum && !(f.Color && strings.HasPrefix(value, "#")) { // ui.background also takes a color
 		ok := false
 		for _, o := range f.Options {
 			if strings.EqualFold(o, value) {
@@ -72,9 +74,9 @@ func (f Field) Set(c *Config, value string) error {
 	return nil
 }
 
-// Tabs are the /settings tabs, in order. "Models" lists model profiles
+// Tabs are the /preferences tabs, in order. "Models" lists model profiles
 // (keys models.<name>.<field>).
-var Tabs = []string{"General", "Local", "Cloud", "Models", "Tools", "Permissions"}
+var Tabs = []string{"Appearance", "General", "Local", "Cloud", "Models", "Tools", "Permissions"}
 
 // SaveKeys writes the given keys' values from cfg into the config file at
 // path, leaving every other setting as it is on disk (runtime overrides such
@@ -244,7 +246,7 @@ func Fields() []Field {
 		[]string{"", "fake"}, func(c *Config) *string { return &c.General.Provider })
 	providerField.StartupOnly = true
 
-	return []Field{
+	return append(uiFields(), []Field{
 		sideField,
 		modeField,
 		enumField("General", "general.language", "Language", "language of ocak's own texts (tr arrives later)",
@@ -305,6 +307,48 @@ func Fields() []Field {
 		permField("permissions.edit", "edit", "change files", func(c *Config) *Permission { return &c.Permissions.Edit }),
 		permField("permissions.outside_workdir", "Outside workdir", "writing outside the working directory",
 			func(c *Config) *Permission { return &c.Permissions.OutsideWorkdir }),
+	}...)
+}
+
+// colorField is a theme color override: empty keeps the theme's color.
+func colorField(key, label, what string, ptr func(*Config) *string) Field {
+	f := strField("Appearance", "ui.colors."+key, label, what+" · #RRGGBB or 0-255; empty = theme's (delete clears)", ptr)
+	f.Color = true
+	return f
+}
+
+// uiFields are the Appearance tab.
+func uiFields() []Field {
+	return []Field{
+		enumField("Appearance", "ui.theme", "Theme", "built-in palette; the colors below override single colors",
+			Themes, func(c *Config) *string { return &c.UI.Theme }),
+		{Key: "ui.background", Tab: "Appearance", Label: "Background", Kind: KindEnum, Color: true,
+			Help:    "terminal: keep the terminal's own · theme: the theme's · or type #RRGGBB (enter)",
+			Options: []string{"terminal", "theme"},
+			get:     func(c Config) string { return c.UI.Background },
+			set:     func(c *Config, v string) error { c.UI.Background = v; return nil }},
+		enumField("Appearance", "ui.border", "Borders", "style of the input box and dialogs",
+			Borders, func(c *Config) *string { return &c.UI.Border }),
+		intField("Appearance", "ui.input_lines", "Input height", "lines of the input box (1-12)",
+			[]float64{1, 2, 3, 4, 5, 6, 8, 10, 12}, func(c *Config) *int { return &c.UI.InputLines }),
+		intField("Appearance", "ui.tool_lines", "Command output", "last lines of a finished command shown collapsed (ctrl+o shows all)",
+			[]float64{0, 2, 4, 6, 8, 12, 20}, func(c *Config) *int { return &c.UI.ToolLines }),
+		intField("Appearance", "ui.diff_lines", "Diff lines", "diff lines shown under a file change (ctrl+o shows all)",
+			[]float64{0, 10, 20, 40, 80}, func(c *Config) *int { return &c.UI.DiffLines }),
+		intField("Appearance", "ui.scroll_lines", "Wheel scroll", "lines per mouse wheel step",
+			[]float64{1, 2, 3, 5, 8, 12}, func(c *Config) *int { return &c.UI.ScrollLines }),
+		boolField("Appearance", "ui.mouse", "Mouse wheel", "off: no wheel scrolling, but plain text selection (no shift needed)",
+			func(c *Config) *bool { return &c.UI.Mouse }),
+		colorField("accent", "Accent color", "titles, cursor, the active box", func(c *Config) *string { return &c.UI.Colors.Accent }),
+		colorField("text", "Text color", "messages", func(c *Config) *string { return &c.UI.Colors.Text }),
+		colorField("muted", "Muted color", "notes and hints", func(c *Config) *string { return &c.UI.Colors.Muted }),
+		colorField("border", "Border color", "the idle input box", func(c *Config) *string { return &c.UI.Colors.Border }),
+		colorField("ok", "OK color", "added lines, healthy levels", func(c *Config) *string { return &c.UI.Colors.OK }),
+		colorField("warn", "Warning color", "plan mode, warnings, permission questions", func(c *Config) *string { return &c.UI.Colors.Warn }),
+		colorField("danger", "Error color", "errors, removed lines, bypass", func(c *Config) *string { return &c.UI.Colors.Danger }),
+		colorField("local", "Local color", "the local side badge and tool lines", func(c *Config) *string { return &c.UI.Colors.Local }),
+		colorField("cloud", "Cloud color", "the cloud side badge", func(c *Config) *string { return &c.UI.Colors.Cloud }),
+		colorField("bar", "Status bar color", "status bar background", func(c *Config) *string { return &c.UI.Colors.Bar }),
 	}
 }
 

@@ -37,7 +37,10 @@ ocak bu sorunları baştan hedef alır:
   çalışma klasörü dışına yazma varsayılan yasak.
 - **Model yönetimi:** `/model` ile kurulu modeller arasında seçim, model başına bağlam / çıktı / thinking /
   araç çağrı modu profili, her bağlam için tahmini VRAM.
-- **Ayarlar:** `/settings` sekmeli ekranı ya da `/set anahtar değer`; her şey `config.toml`'a yazılır.
+- **Ayarlar ve görünüm:** `/preferences` (ya da `/prefs`, `/settings`) sekmeli ekranı ya da `/set anahtar değer`;
+  her şey `config.toml`'a yazılır. Görünüm sekmesinde 8 hazır tema (ocak, ember, ocean, forest, nord, gruvbox,
+  mono, contrast), tek tek renk değiştirme, ocak'ın kendi arka planı, giriş kutusu yüksekliği, çerçeve stili,
+  çıktı/diff satır sayısı, tekerlek adımı ve fare yakalama; renkler kaydetmeden önce canlı önizlenir.
 - **Windows'a özen:** PowerShell UTF-8 çıktısı, UTF-16 / BOM'lu dosyaları bozmadan düzenleme.
 
 ## Durum
@@ -45,7 +48,7 @@ ocak bu sorunları baştan hedef alır:
 Geliştirme aşamasında (Aşama 6 tamamlandı). Yerel taraf ve bulut tarafı (OpenRouter) kullanılabilir:
 `Shift+Tab` ile geçilir, `/key` ile API key girilir (Windows hesabına bağlı şifreli saklanır), `/model` ile
 model seçilir (★ favoriler en üstte). Durum çubuğunda istek ve oturum maliyeti, oturum bütçesi, kalan kredi
-ve prompt önbelleği isabeti görünür. Sıradaki: **Aşama 7 — cila** (`/doctor`, oturuma devam, tema, build).
+ve prompt önbelleği isabeti görünür. Aşama 7'de tema ve `/preferences` eklendi; sıradaki: `/doctor`, oturuma devam, build.
 
 Yol haritası: [docs/PLAN.md § 11](docs/PLAN.md#11-yol-haritası)
 
@@ -99,7 +102,7 @@ go build -o bin\ocak.exe .\cmd\ocak
 | Komut | İş |
 |---|---|
 | `/model`, `/model <ad>` | Model seç ve profilini ayarla |
-| `/settings`, `/set`, `/get` | Ayarları görüntüle ve değiştir |
+| `/preferences` (`/prefs`, `/settings`), `/set`, `/get` | Tema, renkler ve tüm ayarları görüntüle ve değiştir |
 | `/tokens` | Son isteğin token dökümü |
 | `/mode`, `/side` | Mod ve taraf değiştir |
 | `/clear`, `/quit` | |

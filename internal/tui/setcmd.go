@@ -90,6 +90,12 @@ func (m *Model) commitSettings(next config.Config, keys []string) (notes []strin
 	}
 
 	m.opts.Config.General = next.General // the defaults the file now holds
+	for _, k := range keys {
+		if strings.HasPrefix(k, "ui.") {
+			cmds = append(cmds, m.applyAppearance(prev.UI))
+			break
+		}
+	}
 
 	if err := config.SaveKeys(m.opts.ConfigPath, next, keys); err != nil {
 		notes = append(notes, "not saved to the config file: "+err.Error())
@@ -119,7 +125,7 @@ func (m *Model) runSetCommand(args []string) (Model, tea.Cmd) {
 	}
 	f, ok := config.FieldByKey(args[0])
 	if !ok {
-		m.addEntry(entryError, fmt.Sprintf("unknown setting %q — /set lists them, /settings edits them", args[0]))
+		m.addEntry(entryError, fmt.Sprintf("unknown setting %q — /set lists them, /preferences edits them", args[0]))
 		return *m, nil
 	}
 	if len(args) == 1 {
@@ -192,7 +198,7 @@ func nonEmpty(list []string) []string {
 func (m *Model) settingsList() string {
 	cfg := m.savedView()
 	var b strings.Builder
-	b.WriteString("Settings (/set <key> <value> · /settings for the editor)\n")
+	b.WriteString("Settings (/set <key> <value> · /preferences for the editor)\n")
 	tab := ""
 	for _, f := range config.Fields() {
 		if f.Tab != tab {

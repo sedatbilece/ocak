@@ -14,8 +14,8 @@ import (
 	"github.com/sedatbilece/ocak/internal/provider"
 )
 
-// The /settings screen (PLAN.md 8.1): tabs on the left, the tab's fields on
-// the right. Changes go to a draft that is validated as a whole on every
+// The /preferences screen (PLAN.md 8.1, 7.4; /settings opens it on the
+// General tab): tabs on the left, the tab's fields on the right. Changes go to a draft that is validated as a whole on every
 // change; Ctrl+S applies and saves the changed keys, Esc discards.
 
 var profileFields = []string{"num_ctx", "num_predict", "temperature", "think", "tool_mode"}
@@ -45,12 +45,17 @@ type settingsRow struct {
 	selector bool // the Models tab's model selector
 }
 
-func (m *Model) openSettings() (Model, tea.Cmd) {
+func (m *Model) openSettings(tab string) (Model, tea.Cmd) {
 	if m.streaming {
 		m.addEntry(entryNote, "a reply is still streaming; press Esc to stop it first")
 		return *m, nil
 	}
 	s := &settingsScreen{draft: m.savedView(), dirty: map[string]bool{}}
+	for i, t := range config.Tabs {
+		if t == tab {
+			s.tab = i
+		}
+	}
 	s.input = textinput.New()
 	s.input.Prompt = ""
 	s.input.CharLimit = 500
@@ -195,6 +200,14 @@ func (s *settingsScreen) step(f config.Field, dir int) tea.Cmd {
 }
 
 func (m *Model) handleSettingsKey(k tea.KeyMsg) (Model, tea.Cmd) {
+	next, cmd := m.settingsKey(k)
+	if s := next.settings; s != nil {
+		next.previewAppearance(s.draft.UI)
+	}
+	return next, cmd
+}
+
+func (m *Model) settingsKey(k tea.KeyMsg) (Model, tea.Cmd) {
 	s := m.settings
 	if s.editing {
 		switch k.Type {
@@ -248,6 +261,11 @@ func (m *Model) handleSettingsKey(k tea.KeyMsg) (Model, tea.Cmd) {
 		s.input.CursorEnd()
 		s.input.Width = 40
 		return *m, s.input.Focus()
+	case "delete", "backspace":
+		// Clears a color override (back to the theme's color).
+		if !r.selector && r.field.Color && r.field.Kind == config.KindString {
+			return *m, s.setValue(r.field, "")
+		}
 	case "ctrl+s":
 		return m.saveSettings()
 	case "esc":
@@ -283,6 +301,7 @@ func (m *Model) saveSettings() (Model, tea.Cmd) {
 
 func (m *Model) closeSettings() {
 	m.settings = nil
+	m.previewAppearance(m.cfg.UI) // back to the saved look if the preview was discarded
 	m.ta.Focus()
 	m.refresh(true)
 }
@@ -332,7 +351,15 @@ func (m Model) settingsView(width, height int) string {
 		lines = append(lines, fmt.Sprintf("  %-19s %s", "API key", styleUser.Render(m.keyStatus()))+
 			"  "+styleHint.Render("change with /key"), "")
 	}
+	if title == "Appearance" {
+		lines = append(lines, "  "+appearanceSample(), "")
+	}
+	header := len(lines)
+	cursorLine := header
 	for i, r := range rows {
+		if i == s.row {
+			cursorLine = len(lines)
+		}
 		cursor := "  "
 		if i == s.row {
 			cursor = stylePickerCursor.Render("› ")
@@ -355,6 +382,9 @@ func (m Model) settingsView(width, height int) string {
 			(strings.HasSuffix(f.Key, "num_ctx") || strings.HasSuffix(f.Key, "num_predict")) {
 			val = fmt.Sprintf("%d (%s)", n, formatCtx(n))
 		}
+		if f.Color && f.Get(s.draft) == "" {
+			val = "(theme)"
+		}
 		if f.Kind == config.KindEnum || f.Kind == config.KindBool || f.Kind == config.KindInt || f.Kind == config.KindFloat {
 			val = "‹ " + val + " ›"
 		}
@@ -363,6 +393,9 @@ func (m Model) settingsView(width, height int) string {
 			valStyle = stylePickerCursor
 		}
 		valText := valStyle.Render(val)
+		if sw := fieldSwatch(f.Key, f.Get(s.draft)); sw != "" {
+			valText += " " + sw
+		}
 		if s.editing && i == s.row {
 			valText = s.input.View()
 		}
@@ -387,6 +420,7 @@ func (m Model) settingsView(width, height int) string {
 	}
 
 	inner := height - 2
+	lines = scrollRows(lines, header, cursorLine, inner-len(footer))
 	left := lipgloss.NewStyle().Width(tabW).Height(inner).Render(strings.Join(tabs, "\n"))
 	right := lipgloss.NewStyle().Width(width - tabW - 6).Render(strings.Join(append(lines, footer...), "\n"))
 	sep := styleHint.Render(strings.TrimSuffix(strings.Repeat("│ \n", inner), "\n"))

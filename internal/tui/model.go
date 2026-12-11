@@ -76,9 +76,8 @@ type entry struct {
 	superseded bool
 }
 
-// Layout constants.
+// Layout constants (the input height is ui.input_lines).
 const (
-	inputLines  = 3
 	inputChrome = 2 // top and bottom border
 	headerLines = 1
 	hintLines   = 1
@@ -153,7 +152,7 @@ type Model struct {
 	confirm  *sideConfirm    // non-nil while the local→cloud dialog is open
 	picker   *modelPicker    // non-nil while the model picker is open
 	profile  *profilePanel   // non-nil while the model settings panel is open
-	settings *settingsScreen // non-nil while /settings is open
+	settings *settingsScreen // non-nil while /preferences (/settings) is open
 	// pendingProfile is the model whose settings panel opens once its details arrive.
 	pendingProfile string
 
@@ -165,6 +164,9 @@ type Model struct {
 
 	// inputs: sent messages and commands, recalled with ↑/↓ (#11).
 	inputs inputHistory
+
+	// shownUI: the appearance the styles were last built from (prefs.go).
+	shownUI config.UI
 }
 
 // New builds the root model.
@@ -174,7 +176,8 @@ func New(opts Options) Model {
 	ta.ShowLineNumbers = false
 	ta.Prompt = ""
 	ta.CharLimit = 0
-	ta.SetHeight(inputLines)
+	applyUI(opts.Config.UI)
+	ta.SetHeight(opts.Config.UI.InputLines)
 	ta.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("alt+enter", "ctrl+j"))
 	ta.FocusedStyle.CursorLine = lipgloss.NewStyle()
 	ta.Focus()
@@ -197,6 +200,7 @@ func New(opts Options) Model {
 		vram:     &ollama.VRAMEstimator{},
 
 		keySource:   opts.KeySource,
+		shownUI:     opts.Config.UI,
 		spillWarned: map[string]bool{},
 		spillWaits:  map[string]int{},
 	}
@@ -315,9 +319,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.settings == nil && msg.Action == tea.MouseActionPress {
 			switch msg.Button {
 			case tea.MouseButtonWheelUp:
-				m.vp.ScrollUp(3)
+				m.vp.ScrollUp(m.cfg.UI.ScrollLines)
 			case tea.MouseButtonWheelDown:
-				m.vp.ScrollDown(3)
+				m.vp.ScrollDown(m.cfg.UI.ScrollLines)
 			}
 		}
 		return m, nil
@@ -405,7 +409,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-func (m Model) View() string {
+// frame is the whole screen; View (prefs.go) adds the background.
+func (m Model) frame() string {
 	if !m.ready {
 		return "starting ocak…"
 	}
@@ -413,7 +418,7 @@ func (m Model) View() string {
 		// The settings screen takes the conversation and input area.
 		return lipgloss.JoinVertical(lipgloss.Left,
 			m.headerView(),
-			m.settingsView(m.width, m.vp.Height+inputLines+inputChrome),
+			m.settingsView(m.width, m.vp.Height+m.inputLines()+inputChrome),
 			m.hintView(),
 			renderStatus(m.statusInfo(), m.width),
 		)
@@ -439,9 +444,9 @@ func (m Model) View() string {
 			inputArea = lipgloss.JoinVertical(lipgloss.Left, inputArea, m.slashMenuView(rows, m.width))
 		}
 	}
-	if lipgloss.Height(inputArea) > inputLines+inputChrome {
+	if lipgloss.Height(inputArea) > m.inputLines()+inputChrome {
 		// Dialogs can be taller than the input box; shrink the view to fit.
-		extra := lipgloss.Height(inputArea) - (inputLines + inputChrome)
+		extra := lipgloss.Height(inputArea) - (m.inputLines() + inputChrome)
 		if extra > 0 && m.vp.Height-extra >= 1 {
 			m.vp.Height -= extra
 			m.vp.GotoBottom()
@@ -500,8 +505,10 @@ func (m *Model) runCommand(c command) (Model, tea.Cmd) {
 		return m.runSetCommand(c.Args)
 	case "get":
 		return m.runGetCommand(c.Args)
+	case "preferences", "prefs":
+		return m.openSettings("Appearance")
 	case "settings":
-		return m.openSettings()
+		return m.openSettings("General")
 	case "budget":
 		m.runBudgetCommand(c.Args)
 	case "key":
@@ -574,7 +581,7 @@ func (m *Model) layout() {
 		w = 20
 	}
 	m.ta.SetWidth(w - 4) // border + padding
-	vh := m.height - headerLines - (inputLines + inputChrome) - hintLines - m.statusInfo().statusHeight()
+	vh := m.height - headerLines - (m.inputLines() + inputChrome) - hintLines - m.statusInfo().statusHeight()
 	if vh < 3 {
 		vh = 3
 	}
@@ -661,7 +668,7 @@ func (m Model) headerView() string {
 func (m Model) hintView() string {
 	h := "enter send · alt+enter newline · tab mode (" + string(m.cfg.General.Mode) + ") · shift+tab side · / commands · ctrl+o " + m.expandWord()
 	if s := m.settings; s != nil {
-		h = "tab next tab · ↑/↓ field · ←/→ change · enter edit · ctrl+s save · esc close"
+		h = "tab next tab · ↑/↓ field · ←/→ change · enter edit · del clear color · ctrl+s save · esc close"
 		if s.editing {
 			h = "enter accept · esc cancel"
 		}

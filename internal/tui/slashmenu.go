@@ -56,6 +56,9 @@ func commandSuggestions(prefix string) []suggestion {
 		}
 		switch {
 		case prefix != "" && (s.Name == prefix || slices.Contains(s.Aliases, prefix)):
+			if s.Name != prefix && !s.NeedsArgs {
+				row.Insert = "/" + prefix // an alias may differ (/settings opens on another tab)
+			}
 			exact = append(exact, row) // "/set" picks set, not settings
 		case strings.HasPrefix(s.Name, prefix) || hasPrefixAny(s.Aliases, prefix):
 			first = append(first, row)

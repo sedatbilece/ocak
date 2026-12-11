@@ -132,7 +132,7 @@ func renderMainLine(s statusInfo, width int) string {
 	mode := styleStatus.Render(" ") + styleMode(s.Mode).Render(" "+string(s.Mode)+" ")
 	if s.Mode == config.ModeBypass {
 		// Impossible to miss: nothing asks for approval in this mode.
-		mode = styleStatus.Render(" ") + lipgloss.NewStyle().Background(colDanger).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).Render(" BYPASS ")
+		mode = styleStatus.Render(" ") + lipgloss.NewStyle().Background(colDanger).Foreground(colBadgeText).Bold(true).Render(" BYPASS ")
 	}
 	// Optional parts, dropped from the end when the line is too narrow.
 	var extras []string
@@ -229,7 +229,7 @@ func renderGPULine(s statusInfo, width int) string {
 	switch {
 	case s.GPUFrac >= 0 && s.GPUFrac < 0.995:
 		gpu := int(s.GPUFrac*100 + 0.5)
-		parts = append(parts, lipgloss.NewStyle().Background(colDanger).Foreground(lipgloss.Color("#FFFFFF")).Bold(true).
+		parts = append(parts, lipgloss.NewStyle().Background(colDanger).Foreground(colBadgeText).Bold(true).
 			Render(fmt.Sprintf(" model GPU %d%% / CPU %d%% ", gpu, 100-gpu)))
 	case s.GPUFrac >= 0:
 		label := "model 100% GPU"

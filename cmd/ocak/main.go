@@ -101,7 +101,11 @@ func run() error {
 	})
 	// Mouse capture lets the wheel scroll the conversation; text is then
 	// selected with Shift+drag (Windows Terminal and most others).
-	final, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
+	popts := []tea.ProgramOption{tea.WithAltScreen()}
+	if cfg.UI.Mouse {
+		popts = append(popts, tea.WithMouseCellMotion())
+	}
+	final, err := tea.NewProgram(m, popts...).Run()
 	// Background bash jobs end with ocak (bubbletea returns here after a
 	// panic too). Only a killed ocak process can leave them behind.
 	if fm, ok := final.(tui.Model); ok {
